@@ -180,7 +180,12 @@ jobs:
             echo "::error::apksigner verification FAILED — APK is not correctly signed."
             exit 1
           }
-          grep -E "Verified using|Signer #1 certificate" verify-apksigner.txt
+          grep -iE "verified using|signer|certificate" verify-apksigner.txt
+          certdn="$(grep -iE 'certificate dn|subject dn|DN:' verify-apksigner.txt | head -n 1 | cut -d: -f2- | sed 's/^ *//')"
+          certsha="$(grep -iE 'SHA-256 digest|SHA256' verify-apksigner.txt | head -n 1 | cut -d: -f2- | sed 's/^ *//')"
+          echo "::notice title=Release signer DN::$certdn"
+          echo "::notice title=Release cert SHA-256::$certsha"
+          while IFS= read -r l; do echo "::notice title=apksigner::$(printf '%s' "$l" | sed 's/%/%25/g')"; done < verify-apksigner.txt
           if grep -qi "CN=Android Debug" verify-apksigner.txt; then
             echo "::error::APK is signed with the DEBUG certificate — aborting."
             exit 1
@@ -193,7 +198,7 @@ jobs:
             echo "## 🔏 Release signing verification"
             echo ""
             echo '```text'
-            grep -E "Verified using v[0-9] scheme|Signer #1 certificate (DN|SHA-256 digest)" verify-apksigner.txt
+            grep -iE "verified using|signer|certificate" verify-apksigner.txt
             "$BT/aapt" dump badging "$APK" | grep -E "^package:|^application-label:"
             echo '```'
           } > release-info.md
