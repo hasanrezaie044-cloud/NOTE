@@ -29,10 +29,17 @@ button { font-family: inherit; cursor: pointer; }
 input, textarea { font-family: inherit; }
 ::selection { background: #ffd84d; color: #1d1b16; }
 
-:focus-visible {
-  outline: 2.5px solid var(--ink);
-  outline-offset: 2px;
-  border-radius: 8px;
+/* No blue/grey tap box on touch, and no focus outline after tapping
+   (the Android WebView draws both by default). Keyboard focus ring is
+   kept only for precise pointers (mouse/trackpad). */
+* { -webkit-tap-highlight-color: transparent; }
+*:focus { outline: none; }
+@media (hover: hover) and (pointer: fine) {
+  *:focus-visible {
+    outline: 2.5px solid var(--ink);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
 }
 
 /* ============================= home shell ============================= */

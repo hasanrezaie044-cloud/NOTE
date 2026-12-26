@@ -1,5 +1,6 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { Note } from '../types';
-import { safeFileName, saveTextToDevice } from './utils';
+import { saveTextToDevice } from './utils';
 
 export interface BackupPayload {
   app: 'NOTE';
@@ -18,14 +19,18 @@ export function serializeBackup(notes: Note[]): string {
   return JSON.stringify(payload, null, 2);
 }
 
+export function backupFileName(): string {
+  const stamp = new Date().toISOString().slice(0, 10);
+  return `NOTE-backup-${stamp}.json`;
+}
+
 /**
  * Save the whole notebook (notes + attachments as data URLs) as one JSON file.
  * In the APK this lands in Documents/NOTE; on the web it downloads normally.
  * Returns true when saved natively.
  */
 export async function downloadBackupJson(notes: Note[]): Promise<boolean> {
-  const stamp = new Date().toISOString().slice(0, 10);
-  return saveTextToDevice(`NOTE-backup-${stamp}.json`, serializeBackup(notes));
+  return saveTextToDevice(backupFileName(), serializeBackup(notes));
 }
 
 /** Parse + validate a backup JSON text. Throws on invalid files. */
@@ -60,8 +65,52 @@ export async function importBackupFile(file: File): Promise<Note[]> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Directory-handle persistence (IndexedDB) — lets the user pick a   */
-/*  folder once (on their phone/desktop files) and reuse it later.    */
+/*  Native folder picker (Android APK)                                */
+/*  A small Kotlin Capacitor plugin (FolderPickerPlugin) opens the    */
+/*  system SAF folder dialog, persists read/write permission, and     */
+/*  writes files into the chosen folder — works in «فایل‌های من».     */
+/* ------------------------------------------------------------------ */
+
+interface FolderPickerPlugin {
+  pickFolder(): Promise<{ cancelled?: boolean; path?: string; uri?: string }>;
+  saveToFolder(options: { name: string; text: string }): Promise<{ ok?: boolean; uri?: string }>;
+  getChosenFolder(): Promise<{ path: string; uri?: string }>;
+}
+
+const FolderPicker = registerPlugin<FolderPickerPlugin>('FolderPicker');
+
+export function isNativeApp(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+/** Opens the system folder dialog. Returns the chosen folder path, or null when cancelled. */
+export async function pickNativeFolder(): Promise<string | null> {
+  const r = await FolderPicker.pickFolder();
+  if (r.cancelled || !r.path) return null;
+  return r.path;
+}
+
+/** The folder chosen in a previous session (permission persists), or '' when none. */
+export async function getNativeChosenFolder(): Promise<string> {
+  try {
+    const r = await FolderPicker.getChosenFolder();
+    return r.path || '';
+  } catch {
+    return '';
+  }
+}
+
+/** Writes the backup JSON directly into the user-chosen folder. */
+export async function saveBackupToNativeFolder(notes: Note[]): Promise<{ fileName: string }> {
+  const fileName = backupFileName();
+  await FolderPicker.saveToFolder({ name: fileName, text: serializeBackup(notes) });
+  return { fileName };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Directory-handle persistence (IndexedDB) — desktop Chrome/Edge    */
+/*  File System Access flow. Kept for the web build; the APK uses     */
+/*  the native SAF picker above instead.                              */
 /* ------------------------------------------------------------------ */
 
 const DB_NAME = 'note-app';
@@ -125,69 +174,18 @@ async function ensureWritePermission(handle: any): Promise<boolean> {
   return (await handle.requestPermission(opts)) === 'granted';
 }
 
-async function writeFile(dir: any, name: string, content: string | Blob) {
-  const fh = await dir.getFileHandle(name, { create: true });
-  const writable = await fh.createWritable();
-  await writable.write(content);
-  await writable.close();
-}
-
-export interface FolderBackupResult {
-  folderName: string;
-  notesCount: number;
-  attachmentsCount: number;
-}
-
-/**
- * Save a full backup INTO the user-chosen folder:
- *   <chosen>/NOTE-backup-2026-…/notes.json
- *   <chosen>/NOTE-backup-2026-…/README.txt
- *   <chosen>/NOTE-backup-2026-…/attachments/<note>/<files…>
- */
-export async function saveBackupToFolder(dirHandle: any, notes: Note[]): Promise<FolderBackupResult> {
+/** Desktop: write the backup JSON file into the chosen folder handle. */
+export async function saveBackupJsonToFolderHandle(
+  dirHandle: any,
+  notes: Note[],
+): Promise<{ fileName: string; notesCount: number }> {
   if (!(await ensureWritePermission(dirHandle))) {
     throw new Error('permission-denied');
   }
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  const folderName = `NOTE-backup-${stamp}`;
-  const root = await dirHandle.getDirectoryHandle(folderName, { create: true });
-
-  await writeFile(root, 'notes.json', serializeBackup(notes));
-  await writeFile(
-    root,
-    'README.txt',
-    [
-      'پشتیبان اپ دفترچه یادداشت NOTE',
-      `تاریخ تهیه: ${new Date().toLocaleString('fa-IR')}`,
-      `تعداد یادداشت‌ها: ${notes.length}`,
-      '',
-      'برای بازیابی در اپ:',
-      'تنظیمات و پشتیبان‌گیری ← بازیابی از فایل پشتیبان ← همین فایل notes.json را انتخاب کن.',
-      '',
-      'پیوست‌ها (عکس و فایل‌های هر یادداشت) در پوشه attachments ذخیره شده‌اند.',
-    ].join('\n'),
-  );
-
-  let attachmentsCount = 0;
-  const withAttachments = notes.filter((n) => n.attachments.length > 0);
-  if (withAttachments.length) {
-    const attRoot = await root.getDirectoryHandle('attachments', { create: true });
-    for (const note of withAttachments) {
-      const noteDir = await attRoot.getDirectoryHandle(
-        `${safeFileName(note.title || 'یادداشت', 'note')}-${note.id.slice(-6)}`,
-        { create: true },
-      );
-      for (const att of note.attachments) {
-        try {
-          const blob = await (await fetch(att.dataUrl)).blob();
-          await writeFile(noteDir, `${att.id.slice(-6)}-${att.name}`, blob);
-          attachmentsCount++;
-        } catch {
-          /* skip a broken attachment, keep backing up the rest */
-        }
-      }
-    }
-  }
-
-  return { folderName, notesCount: notes.length, attachmentsCount };
+  const fileName = backupFileName();
+  const fh = await dirHandle.getFileHandle(fileName, { create: true });
+  const writable = await fh.createWritable();
+  await writable.write(serializeBackup(notes));
+  await writable.close();
+  return { fileName, notesCount: notes.length };
 }

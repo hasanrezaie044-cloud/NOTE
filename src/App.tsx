@@ -12,9 +12,13 @@ import {
 } from './lib/utils';
 import {
   downloadBackupJson,
+  getNativeChosenFolder,
   importBackupFile,
+  isNativeApp,
   loadSavedDirectoryHandle,
-  saveBackupToFolder,
+  pickNativeFolder,
+  saveBackupJsonToFolderHandle,
+  saveBackupToNativeFolder,
   saveDirectoryHandle,
   supportsDirectoryPicker,
 } from './lib/backup';
@@ -120,7 +124,9 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [dirHandle, setDirHandle] = useState<any>(null);
   const [dirName, setDirName] = useState<string>('');
+  const [nativeFolderPath, setNativeFolderPath] = useState<string>('');
   const [backupBusy, setBackupBusy] = useState(false);
+  const nativeApp = isNativeApp();
   const [pendingImport, setPendingImport] = useState<Note[] | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -230,12 +236,19 @@ export default function App() {
 
   /* remember the backup folder picked by the user */
   useEffect(() => {
-    loadSavedDirectoryHandle().then((h) => {
-      if (h) {
-        setDirHandle(h);
-        setDirName(h.name || 'پوشه انتخاب‌شده');
-      }
-    });
+    if (isNativeApp()) {
+      // Android APK: the SAF permission persists natively; restore its path.
+      getNativeChosenFolder().then((p) => {
+        if (p) setNativeFolderPath(p);
+      });
+    } else {
+      loadSavedDirectoryHandle().then((h) => {
+        if (h) {
+          setDirHandle(h);
+          setDirName(h.name || 'پوشه انتخاب‌شده');
+        }
+      });
+    }
   }, []);
 
   /* ---------- helpers ---------- */
@@ -425,8 +438,21 @@ export default function App() {
 
   /* ---------- backup & restore ---------- */
   async function chooseFolder() {
+    if (isNativeApp()) {
+      // APK: real system folder dialog (SAF) via the native FolderPicker plugin.
+      try {
+        const path = await pickNativeFolder();
+        if (path) {
+          setNativeFolderPath(path);
+          showToast(`پوشه انتخاب شد: ${path}`);
+        }
+      } catch {
+        showToast('انتخاب پوشه ممکن نشد؛ دوباره تلاش کن، یا از ذخیره در Documents/NOTE استفاده کن.');
+      }
+      return;
+    }
     if (!supportsDirectoryPicker()) {
-      showToast('این مرورگر انتخاب پوشه را پشتیبانی نمی‌کند؛ از «دانلود فایل پشتیبان» استفاده کن که در پوشه دانلودهای گوشی ذخیره می‌شود.');
+      showToast('در این مرورگر انتخاب پوشه پشتیبانی نمی‌شود؛ از «دانلود فایل پشتیبان» استفاده کن.');
       return;
     }
     try {
@@ -441,18 +467,22 @@ export default function App() {
   }
 
   async function saveBackupToChosenFolder() {
-    if (!dirHandle) return;
     setBackupBusy(true);
     try {
-      const r = await saveBackupToFolder(dirHandle, notes);
-      showToast(
-        `پشتیبان ذخیره شد: ${r.folderName} (${faNum(r.notesCount)} یادداشت، ${faNum(r.attachmentsCount)} پیوست)`,
-      );
+      if (isNativeApp()) {
+        const r = await saveBackupToNativeFolder(notes);
+        showToast(`پشتیبان در پوشه انتخابی ذخیره شد: ${r.fileName}`);
+        return;
+      }
+      if (!dirHandle) return;
+      const r = await saveBackupJsonToFolderHandle(dirHandle, notes);
+      showToast(`پشتیبان در پوشه انتخابی ذخیره شد: ${r.fileName} (${faNum(r.notesCount)} یادداشت)`);
     } catch (e: any) {
+      const msg = String(e?.message || '');
       showToast(
-        e?.message === 'permission-denied'
-          ? 'اجازه نوشتن در پوشه داده نشد؛ دوباره تلاش کن.'
-          : 'ذخیره در پوشه ممکن نشد؛ از دانلود فایل پشتیبان استفاده کن.',
+        e?.message === 'permission-denied' || msg.includes('no-folder')
+          ? 'اجازه نوشتن در پوشه داده نشد؛ دوباره پوشه را انتخاب کن.'
+          : 'ذخیره در پوشه ممکن نشد؛ از «ذخیره در گوشی» استفاده کن.',
       );
     } finally {
       setBackupBusy(false);
@@ -957,12 +987,18 @@ export default function App() {
               <section className="sheet-section">
                 <h3 className="sheet-section-title"><DatabaseIcon size={18} /> پشتیبان‌گیری و بازیابی</h3>
                 <p className="sheet-desc">
-                  یک نسخه کامل از همه یادداشت‌ها و پیوست‌ها ذخیره کن؛ در APK داخل پوشه Documents/NOTE گوشی ذخیره می‌شود.
+                  یک نسخه کامل از همه یادداشت‌ها و پیوست‌ها ذخیره کن. پوشه‌ای در فایل‌های گوشی انتخاب کن تا پشتیبان مستقیم همان‌جا ذخیره شود؛ بدون انتخاب پوشه هم می‌توانی در Documents/NOTE گوشی ذخیره کنی.
                 </p>
 
                 <div className="folder-status">
                   <FolderIcon size={18} />
-                  {dirHandle ? (
+                  {nativeApp ? (
+                    nativeFolderPath ? (
+                      <span>پوشه انتخاب‌شده: <strong>{nativeFolderPath}</strong></span>
+                    ) : (
+                      <span>هنوز پوشه‌ای انتخاب نشده است.</span>
+                    )
+                  ) : dirHandle ? (
                     <span>پوشه انتخاب‌شده: <strong>{dirName}</strong></span>
                   ) : (
                     <span>هنوز پوشه‌ای انتخاب نشده است.</span>
@@ -976,7 +1012,7 @@ export default function App() {
                   <button
                     className="sheet-btn sheet-btn-primary"
                     onClick={() => void saveBackupToChosenFolder()}
-                    disabled={!dirHandle || backupBusy}
+                    disabled={!(nativeApp ? nativeFolderPath : dirHandle) || backupBusy}
                   >
                     <SaveIcon size={22} /> {backupBusy ? 'در حال ذخیره…' : 'ذخیره پشتیبان در پوشه انتخابی'}
                   </button>
@@ -985,7 +1021,7 @@ export default function App() {
                     onClick={() => { void downloadBackupJson(notes).then((native) => showToast(native ? 'پشتیبان در پوشه Documents/NOTE ذخیره شد.' : 'فایل پشتیبان دانلود شد؛ از پوشه دانلودها به پوشه دلخواهت منتقلش کن.')).catch(() => showToast('ذخیره پشتیبان ممکن نشد.')); }}
                     disabled={backupBusy}
                   >
-                    <DownloadIcon size={22} /> دانلود فایل پشتیبان
+                    <DownloadIcon size={22} /> {nativeApp ? 'ذخیره در پوشه Documents/NOTE گوشی' : 'دانلود فایل پشتیبان'}
                   </button>
                   <button className="sheet-btn" onClick={() => importInputRef.current?.click()} disabled={backupBusy}>
                     <UploadIcon size={22} /> بازیابی از فایل پشتیبان
