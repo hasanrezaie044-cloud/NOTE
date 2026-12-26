@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { COLORS, SEED_NOTES, THEMES, colorOf } from './data';
@@ -22,7 +22,7 @@ import {
   saveDirectoryHandle,
   supportsDirectoryPicker,
 } from './lib/backup';
-import { bodyLines, detectSmartItems, type SmartCopyItem } from './lib/smartCopy';
+import { detectSmartItems, type SmartCopyItem } from './lib/smartCopy';
 import {
   BackIcon,
   BookIcon,
@@ -138,13 +138,8 @@ export default function App() {
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
-  // smart-copy: one-tap copy buttons next to credential-like blocks in the editor
+  // smart-copy: detected credential items get quick-copy chips above the editor body
   const [selText, setSelText] = useState('');
-  const [smartTops, setSmartTops] = useState<Array<number | null>>([]);
-  const [wrapW, setWrapW] = useState(0);
-  const [fontTick, setFontTick] = useState(0);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const mirrorRef = useRef<HTMLDivElement>(null);
 
   /* ---------- theme ---------- */
   useEffect(() => {
@@ -270,70 +265,11 @@ export default function App() {
   const editingNote = notes.find((n) => n.id === editingId) ?? null;
 
   /* ---------- smart copy: credential-like blocks in the editor body ---------- */
-  const editorLines = useMemo(() => bodyLines(editingNote?.body ?? ''), [editingNote?.body]);
   const smartItems = useMemo(() => detectSmartItems(editingNote?.body ?? ''), [editingNote?.body]);
   const hasSmart = smartItems.length > 0;
 
-  /* measure each smart block's offset inside the hidden mirror of the textarea */
-  useLayoutEffect(() => {
-    const mirror = mirrorRef.current;
-    const ta = bodyRef.current;
-    if (!mirror || !ta || !hasSmart) {
-      setSmartTops([]);
-      return;
-    }
-    // Make the mirror's metrics identical to the textarea (same font and
-    // padding), so measured line positions line up with the real text.
-    const cs = getComputedStyle(ta);
-    mirror.style.fontFamily = cs.fontFamily;
-    mirror.style.fontSize = cs.fontSize;
-    mirror.style.fontWeight = cs.fontWeight;
-    mirror.style.fontStyle = cs.fontStyle;
-    mirror.style.lineHeight = cs.lineHeight;
-    mirror.style.letterSpacing = cs.letterSpacing;
-    mirror.style.wordSpacing = cs.wordSpacing;
-    mirror.style.paddingTop = cs.paddingTop;
-    mirror.style.paddingRight = cs.paddingRight;
-    mirror.style.paddingBottom = cs.paddingBottom;
-    mirror.style.paddingLeft = cs.paddingLeft;
-    mirror.style.textAlign = cs.textAlign;
-    mirror.style.overflowWrap = cs.overflowWrap;
-    mirror.style.wordBreak = cs.wordBreak;
-    mirror.style.whiteSpace = 'pre-wrap';
-    const mRect = mirror.getBoundingClientRect();
-    setSmartTops(
-      smartItems.map((b) => {
-        const el = mirror.querySelector<HTMLElement>(`[data-line="${b.anchorLine}"]`);
-        if (!el) return null;
-        return el.getBoundingClientRect().top - mRect.top + 2;
-      }),
-    );
-  }, [editingNote?.body, editingId, hasSmart, smartItems.length, wrapW, fontTick]);
 
-  /* re-measure when the editor column wraps at a new width */
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
-      const w = el.clientWidth;
-      setWrapW((prev) => (prev === w ? prev : w));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [editingId, hasSmart]);
 
-  /* webfonts can shift line breaks after first paint — measure once more when ready */
-  useEffect(() => {
-    let alive = true;
-    document.fonts?.ready
-      .then(() => {
-        if (alive) setFontTick((t) => t + 1);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [editingId]);
 
   /* track textarea selections (incl. touch selection handles) for the floating copy pill */
   useEffect(() => {
@@ -512,6 +448,12 @@ export default function App() {
       return;
     }
     showToast((await copyTextToClipboard(note.body)) ? 'فقط متن یادداشت کپی شد.' : 'کپی‌کردن ممکن نشد.');
+  }
+
+  /** Masked tail preview for quick-copy chips (never shows the whole secret). */
+  function maskPreview(text: string): string {
+    const t = text.replace(/\s+/g, '');
+    return t.length <= 6 ? '••••' : '••••' + t.slice(-4);
   }
 
   /** One-tap copy for a detected credential block — copies only its value. */
@@ -889,7 +831,30 @@ export default function App() {
               maxLength={140}
             />
 
-            <div className="body-text-wrap" ref={wrapRef}>
+            {hasSmart && (
+              <div className="smart-copy-panel">
+                <div className="smart-copy-title">
+                  <CopyIcon size={14} /> کپی سریع
+                </div>
+                <div className="smart-copy-chips">
+                  {smartItems.map((b) => (
+                    <button
+                      key={b.anchorLine}
+                      type="button"
+                      className="smart-copy-chip"
+                      onClick={() => void copySmartBlock(b)}
+                      aria-label={b.label ? `کپی مقدار ${b.label}` : 'کپی این بخش'}
+                      title={b.label ? `کپی مقدار ${b.label}` : 'کپی این بخش'}
+                    >
+                      <CopyIcon size={15} />
+                      <span className="sc-label">{b.label ?? 'این بخش'}</span>
+                      <span className="sc-preview">{maskPreview(b.copyText)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <textarea
               ref={bodyRef}
               className="body-textarea"
@@ -897,53 +862,12 @@ export default function App() {
               onChange={(e) => updateNote(editingNote.id, { body: e.target.value })}
               placeholder={'اینجا بنویس…\n\nهر چه در ذهنت است، خط‌به‌خط.'}
               aria-label="متن یادداشت"
-              style={hasSmart ? { paddingLeft: 52 } : undefined}
               onSelect={(e) => syncSelection(e.currentTarget)}
               onKeyUp={(e) => syncSelection(e.currentTarget)}
               onMouseUp={(e) => syncSelection(e.currentTarget)}
               onTouchEnd={(e) => syncSelection(e.currentTarget)}
               onBlur={() => setSelText('')}
             />
-
-            {hasSmart && (
-              <div
-                ref={mirrorRef}
-                className="body-textarea body-mirror"
-                aria-hidden="true"
-                style={{ paddingLeft: 52 }}
-              >
-                {editorLines.map((l, i) => (
-                  <Fragment key={i}>
-                    {i > 0 ? '\n' : ''}
-                    <span data-line={i}>{l}</span>
-                  </Fragment>
-                ))}
-              </div>
-            )}
-
-            {hasSmart && (
-              <div className="smart-copy-layer">
-                {smartItems.map((b, i) => {
-                  const top = smartTops[i] ?? null;
-                  if (top == null) return null;
-                  return (
-                    <button
-                      key={b.anchorLine}
-                      type="button"
-                      className="smart-copy-btn"
-                      style={{ top }}
-                      onPointerDown={(e) => e.preventDefault()}
-                      onClick={() => void copySmartBlock(b)}
-                      aria-label={b.label ? `کپی مقدار ${b.label}` : 'کپی این بخش'}
-                      title={b.label ? `کپی مقدار ${b.label}` : 'کپی این بخش'}
-                    >
-                      <CopyIcon size={17} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            </div>
 
             {selText && (
               <button

@@ -542,45 +542,45 @@ input, textarea { font-family: inherit; }
 }
 .body-textarea::placeholder { color: var(--ink-faint); opacity: 0.75; }
 
-/* smart-copy: hidden mirror of the textarea used to position per-block copy buttons */
-.body-text-wrap { position: relative; }
-.body-mirror {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  color: transparent;
-  background: transparent;
-  white-space: pre-wrap;
-  z-index: 1;
+/* smart-copy: detected credential items as quick-copy chips (in-flow, cannot drift) */
+.smart-copy-panel {
+  margin: 14px 0 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
 }
-.smart-copy-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
+.smart-copy-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  margin-bottom: 9px;
 }
-.smart-copy-btn {
-  position: absolute;
-  inset-inline-end: 8px;
-  width: 36px;
-  height: 36px;
+.smart-copy-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.smart-copy-chip {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 12px;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 3px 10px rgba(29, 27, 22, 0.14);
-  pointer-events: auto;
+  font-size: 13px;
   cursor: pointer;
-  transition: transform 0.15s ease, background 0.15s ease;
+  max-width: 100%;
+  transition: transform 0.15s ease, border-color 0.15s ease;
 }
 @media (hover: hover) {
-  .smart-copy-btn:hover { background: var(--line); }
+  .smart-copy-chip:hover { border-color: var(--ink-faint); }
 }
-.smart-copy-btn:active { transform: scale(0.92); }
+.smart-copy-chip:active { transform: scale(0.96); }
+.smart-copy-chip .sc-label { font-weight: 800; direction: ltr; unicode-bidi: isolate; }
+.smart-copy-chip .sc-preview { color: var(--ink-faint); direction: ltr; unicode-bidi: isolate; font-size: 12px; }
+
 .selection-copy-btn {
   position: fixed;
   bottom: calc(102px + env(safe-area-inset-bottom));
