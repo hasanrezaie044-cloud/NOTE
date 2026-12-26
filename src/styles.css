@@ -577,7 +577,9 @@ input, textarea { font-family: inherit; }
   cursor: pointer;
   transition: transform 0.15s ease, background 0.15s ease;
 }
-.smart-copy-btn:hover { background: var(--line); }
+@media (hover: hover) {
+  .smart-copy-btn:hover { background: var(--line); }
+}
 .smart-copy-btn:active { transform: scale(0.92); }
 .selection-copy-btn {
   position: fixed;

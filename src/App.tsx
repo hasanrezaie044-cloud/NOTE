@@ -22,7 +22,7 @@ import {
   saveDirectoryHandle,
   supportsDirectoryPicker,
 } from './lib/backup';
-import { detectSmartBlocks, splitBodyBlocks, type SmartCopyBlock } from './lib/smartCopy';
+import { bodyLines, detectSmartItems, type SmartCopyItem } from './lib/smartCopy';
 import {
   BackIcon,
   BookIcon,
@@ -270,24 +270,45 @@ export default function App() {
   const editingNote = notes.find((n) => n.id === editingId) ?? null;
 
   /* ---------- smart copy: credential-like blocks in the editor body ---------- */
-  const bodyBlocks = useMemo(() => splitBodyBlocks(editingNote?.body ?? ''), [editingNote?.body]);
-  const smartBlocks = useMemo(() => detectSmartBlocks(editingNote?.body ?? ''), [editingNote?.body]);
-  const hasSmart = smartBlocks.length > 0;
+  const editorLines = useMemo(() => bodyLines(editingNote?.body ?? ''), [editingNote?.body]);
+  const smartItems = useMemo(() => detectSmartItems(editingNote?.body ?? ''), [editingNote?.body]);
+  const hasSmart = smartItems.length > 0;
 
   /* measure each smart block's offset inside the hidden mirror of the textarea */
   useLayoutEffect(() => {
     const mirror = mirrorRef.current;
-    if (!mirror || !hasSmart) {
+    const ta = bodyRef.current;
+    if (!mirror || !ta || !hasSmart) {
       setSmartTops([]);
       return;
     }
+    // Make the mirror's metrics identical to the textarea (same font and
+    // padding), so measured line positions line up with the real text.
+    const cs = getComputedStyle(ta);
+    mirror.style.fontFamily = cs.fontFamily;
+    mirror.style.fontSize = cs.fontSize;
+    mirror.style.fontWeight = cs.fontWeight;
+    mirror.style.fontStyle = cs.fontStyle;
+    mirror.style.lineHeight = cs.lineHeight;
+    mirror.style.letterSpacing = cs.letterSpacing;
+    mirror.style.wordSpacing = cs.wordSpacing;
+    mirror.style.paddingTop = cs.paddingTop;
+    mirror.style.paddingRight = cs.paddingRight;
+    mirror.style.paddingBottom = cs.paddingBottom;
+    mirror.style.paddingLeft = cs.paddingLeft;
+    mirror.style.textAlign = cs.textAlign;
+    mirror.style.overflowWrap = cs.overflowWrap;
+    mirror.style.wordBreak = cs.wordBreak;
+    mirror.style.whiteSpace = 'pre-wrap';
+    const mRect = mirror.getBoundingClientRect();
     setSmartTops(
-      smartBlocks.map((b) => {
-        const el = mirror.querySelector<HTMLElement>(`[data-block="${b.blockIndex}"]`);
-        return el ? el.offsetTop + 2 : null;
+      smartItems.map((b) => {
+        const el = mirror.querySelector<HTMLElement>(`[data-line="${b.anchorLine}"]`);
+        if (!el) return null;
+        return el.getBoundingClientRect().top - mRect.top + 2;
       }),
     );
-  }, [editingNote?.body, editingId, hasSmart, smartBlocks.length, wrapW, fontTick]);
+  }, [editingNote?.body, editingId, hasSmart, smartItems.length, wrapW, fontTick]);
 
   /* re-measure when the editor column wraps at a new width */
   useEffect(() => {
@@ -494,7 +515,7 @@ export default function App() {
   }
 
   /** One-tap copy for a detected credential block — copies only its value. */
-  async function copySmartBlock(block: SmartCopyBlock) {
+  async function copySmartBlock(block: SmartCopyItem) {
     if (!(await copyTextToClipboard(block.copyText))) {
       showToast('کپی‌کردن ممکن نشد.');
       return;
@@ -891,11 +912,10 @@ export default function App() {
                 aria-hidden="true"
                 style={{ paddingLeft: 52 }}
               >
-                {bodyBlocks[0] ? '\n'.repeat(bodyBlocks[0].startLine) : ''}
-                {bodyBlocks.map((b, i) => (
+                {editorLines.map((l, i) => (
                   <Fragment key={i}>
-                    {i > 0 ? '\n'.repeat(b.startLine - (bodyBlocks[i - 1]?.endLine ?? b.startLine)) : ''}
-                    <span data-block={i}>{b.text}</span>
+                    {i > 0 ? '\n' : ''}
+                    <span data-line={i}>{l}</span>
                   </Fragment>
                 ))}
               </div>
@@ -903,12 +923,12 @@ export default function App() {
 
             {hasSmart && (
               <div className="smart-copy-layer">
-                {smartBlocks.map((b, i) => {
+                {smartItems.map((b, i) => {
                   const top = smartTops[i] ?? null;
                   if (top == null) return null;
                   return (
                     <button
-                      key={b.blockIndex}
+                      key={b.anchorLine}
                       type="button"
                       className="smart-copy-btn"
                       style={{ top }}
