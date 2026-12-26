@@ -15,6 +15,25 @@ export function colorOf(id: string): NoteColor {
   return COLORS.find((c) => c.id === id) ?? COLORS[0];
 }
 
+export interface AppTheme {
+  id: string;
+  name: string;
+  /** CSS background used for the picker tile preview */
+  preview: string;
+  dark?: boolean;
+}
+
+export const THEMES: AppTheme[] = [
+  { id: 'cream', name: 'کرم کاغذی', preview: 'linear-gradient(135deg,#faf5ea,#f3ead6)' },
+  { id: 'white', name: 'سفید مینیمال', preview: '#ffffff' },
+  { id: 'peach', name: 'هلویی غروب', preview: 'linear-gradient(135deg,#ffe9d6,#ffd6e0)' },
+  { id: 'sky', name: 'آسمانی', preview: 'linear-gradient(135deg,#e3f2ff,#c3e2ff)' },
+  { id: 'mint', name: 'نعنایی', preview: 'linear-gradient(135deg,#e2f7ec,#bfe9d5)' },
+  { id: 'lavender', name: 'یاسی', preview: 'linear-gradient(135deg,#efeaff,#d9c8ff)' },
+  { id: 'lined', name: 'خط‌دار دفترچه', preview: 'repeating-linear-gradient(180deg,#fffdf7 0 9px,#e9e1cd 9px 10px)' },
+  { id: 'dark', name: 'تیره مدرن', preview: 'linear-gradient(135deg,#2b2822,#12110f)', dark: true },
+];
+
 const now = Date.now();
 const day = 24 * 60 * 60 * 1000;
 

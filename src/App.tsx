@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COLORS, SEED_NOTES, colorOf } from './data';
+import { COLORS, SEED_NOTES, THEMES, colorOf } from './data';
 import type { Attachment, Note } from './types';
 import {
   downloadNoteAsText,
@@ -7,11 +7,16 @@ import {
   formatSize,
   isImage,
   readFileAsDataUrl,
-  safeFileName,
-  triggerDownload,
-  uid,
   wordCount,
 } from './lib/utils';
+import {
+  downloadBackupJson,
+  importBackupFile,
+  loadSavedDirectoryHandle,
+  saveBackupToFolder,
+  saveDirectoryHandle,
+  supportsDirectoryPicker,
+} from './lib/backup';
 import {
   BackIcon,
   BookIcon,
@@ -20,18 +25,25 @@ import {
   DownloadIcon,
   FileIcon,
   FileTextIcon,
+  FolderIcon,
+  FolderOpenIcon,
   ImageIcon,
+  PaletteIcon,
   PaperclipIcon,
   PdfIcon,
   PinIcon,
   PlusIcon,
+  SaveIcon,
   SearchIcon,
   ShareIcon,
+  SlidersIcon,
   TrashIcon,
+  UploadIcon,
   XIcon,
 } from './components/Icons';
 
 const STORAGE_KEY = 'note-app-v1';
+const THEME_KEY = 'note-theme-v1';
 const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024; // 3MB per file — localStorage friendly
 
 type Filter = 'all' | 'pinned' | 'attached';
@@ -50,12 +62,22 @@ function loadNotes(): Note[] {
   }
 }
 
+function loadTheme(): string {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return THEMES.some((x) => x.id === t) ? (t as string) : 'cream';
+  } catch {
+    return 'cream';
+  }
+}
+
 function isEmptyNote(n: Note) {
   return !n.title.trim() && !n.body.trim() && n.attachments.length === 0;
 }
 
 export default function App() {
   const [notes, setNotes] = useState<Note[]>(loadNotes);
+  const [theme, setTheme] = useState<string>(loadTheme);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -64,11 +86,32 @@ export default function App() {
   const [printNote, setPrintNote] = useState<Note | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  // settings / backup panel
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [dirHandle, setDirHandle] = useState<any>(null);
+  const [dirName, setDirName] = useState<string>('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [pendingImport, setPendingImport] = useState<Note[] | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+
+  /* ---------- theme ---------- */
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* ignore */
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute('content', theme === 'dark' ? '#161410' : '#12110f');
+  }, [theme]);
 
   /* ---------- persistence ---------- */
   useEffect(() => {
@@ -93,11 +136,21 @@ export default function App() {
     }
   }, [editingId]);
 
+  /* remember the backup folder picked by the user */
+  useEffect(() => {
+    loadSavedDirectoryHandle().then((h) => {
+      if (h) {
+        setDirHandle(h);
+        setDirName(h.name || 'پوشه انتخاب‌شده');
+      }
+    });
+  }, []);
+
   /* ---------- helpers ---------- */
   function showToast(msg: string) {
     setToast(msg);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3000);
   }
 
   const editingNote = notes.find((n) => n.id === editingId) ?? null;
@@ -123,7 +176,7 @@ export default function App() {
   function createNote() {
     const color = COLORS[notes.length % COLORS.length].id;
     const note: Note = {
-      id: uid(),
+      id: Math.random().toString(36).slice(2, 9) + Date.now().toString(36),
       title: '',
       body: '',
       color,
@@ -172,7 +225,7 @@ export default function App() {
     showToast('یادداشت حذف شد.');
   }
 
-  /* ---------- attachments ---------- */
+  /* ---------- attachments (gallery or files) ---------- */
   async function addFiles(fileList: FileList | File[] | null) {
     if (!editingNote || !fileList?.length) return;
     const files = Array.from(fileList);
@@ -184,7 +237,7 @@ export default function App() {
     try {
       const added: Attachment[] = await Promise.all(
         files.map(async (f) => ({
-          id: uid(),
+          id: Math.random().toString(36).slice(2, 9) + Date.now().toString(36),
           name: f.name,
           type: f.type || 'application/octet-stream',
           size: f.size,
@@ -229,12 +282,63 @@ export default function App() {
     }
   }
 
-  function exportBackup() {
-    const blob = new Blob([JSON.stringify(notes, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    triggerDownload(URL.createObjectURL(blob), 'note-backup.json');
-    showToast('پشتیبان همه‌ی یادداشت‌ها دانلود شد.');
+  /* ---------- backup & restore ---------- */
+  async function chooseFolder() {
+    if (!supportsDirectoryPicker()) {
+      showToast('این مرورگر انتخاب پوشه را پشتیبانی نمی‌کند؛ از «دانلود فایل پشتیبان» استفاده کن که در پوشه دانلودهای گوشی ذخیره می‌شود.');
+      return;
+    }
+    try {
+      const handle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
+      await saveDirectoryHandle(handle);
+      setDirHandle(handle);
+      setDirName(handle.name || 'پوشه انتخاب‌شده');
+      showToast(`پوشه «${handle.name}» انتخاب شد؛ از حالا پشتیبان مستقیم همان‌جا ذخیره می‌شود.`);
+    } catch {
+      /* user cancelled the picker */
+    }
+  }
+
+  async function saveBackupToChosenFolder() {
+    if (!dirHandle) return;
+    setBackupBusy(true);
+    try {
+      const r = await saveBackupToFolder(dirHandle, notes);
+      showToast(
+        `پشتیبان ذخیره شد: ${r.folderName} (${faNum(r.notesCount)} یادداشت، ${faNum(r.attachmentsCount)} پیوست)`,
+      );
+    } catch (e: any) {
+      showToast(
+        e?.message === 'permission-denied'
+          ? 'اجازه نوشتن در پوشه داده نشد؛ دوباره تلاش کن.'
+          : 'ذخیره در پوشه ممکن نشد؛ از دانلود فایل پشتیبان استفاده کن.',
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleImportFile(file: File | null) {
+    if (!file) return;
+    try {
+      const imported = await importBackupFile(file);
+      if (!imported.length) {
+        showToast('این فایل یادداشتی ندارد.');
+        return;
+      }
+      setPendingImport(imported);
+    } catch {
+      showToast('این فایل پشتیبان معتبر نیست؛ فایل notes.json یا NOTE-backup را انتخاب کن.');
+    }
+  }
+
+  function confirmImport() {
+    if (!pendingImport) return;
+    setNotes(pendingImport);
+    setPendingImport(null);
+    setPanelOpen(false);
+    setEditingId(null);
+    showToast(`بازیابی انجام شد؛ ${faNum(pendingImport.length)} یادداشت برگشت.`);
   }
 
   /* ---------- keyboard ---------- */
@@ -245,11 +349,12 @@ export default function App() {
         if (!editingId) searchRef.current?.focus();
       }
       if (e.key === 'Escape' && editingId) closeEditor();
+      if (e.key === 'Escape' && panelOpen) setPanelOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingId]);
+  }, [editingId, panelOpen]);
 
   const editingColor = editingNote ? colorOf(editingNote.color) : COLORS[0];
   const imageAttachments = (n: Note) => n.attachments.filter(isImage);
@@ -266,9 +371,13 @@ export default function App() {
             <span className="brand-name">NOTE</span>
             <span className="brand-sub">دفترچه‌ی من</span>
           </div>
-          <button className="ghost-btn" onClick={exportBackup} title="دانلود پشتیبان همه‌ی یادداشت‌ها (JSON)">
-            <DatabaseIcon size={18} />
-            <span className="ghost-btn-label">پشتیبان‌گیری</span>
+          <button
+            className="ghost-btn"
+            onClick={() => setPanelOpen(true)}
+            title="تنظیمات، پس‌زمینه و پشتیبان‌گیری در پوشه دلخواه"
+          >
+            <SlidersIcon size={18} />
+            <span className="ghost-btn-label">پشتیبان و پس‌زمینه</span>
           </button>
         </header>
 
@@ -404,7 +513,7 @@ export default function App() {
         </main>
 
         <footer className="footer">
-          یادداشت‌ها روی همین مرورگر ذخیره می‌شوند • برای خروجی PDF، داخل هر یادداشت دکمه‌ی PDF را بزن
+          یادداشت‌ها روی همین گوشی ذخیره می‌شوند • از «پشتیبان و پس‌زمینه» بالا فایل‌هایت را در پوشه دلخواهت ذخیره کن
         </footer>
       </div>
 
@@ -497,7 +606,7 @@ export default function App() {
               aria-label="متن یادداشت"
             />
 
-            {/* پیوست‌ها */}
+            {/* پیوست‌ها: گالری یا فایل‌های گوشی */}
             <div className="attachments-block">
               <h4 className="attachments-title">
                 <PaperclipIcon size={17} /> پیوست‌ها
@@ -541,20 +650,41 @@ export default function App() {
                 </ul>
               )}
 
+              <div className="attach-choices">
+                <button className="attach-choice" onClick={() => galleryInputRef.current?.click()}>
+                  <ImageIcon size={19} /> از گالری عکس
+                </button>
+                <button className="attach-choice" onClick={() => fileInputRef.current?.click()}>
+                  <FolderIcon size={19} /> از فایل‌های گوشی
+                </button>
+              </div>
+
               <button
                 className={`dropzone ${dragging ? 'dropzone-active' : ''}`}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => galleryInputRef.current?.click()}
               >
                 <span className="dropzone-icon"><PaperclipIcon size={22} /></span>
                 <span className="dropzone-text">
                   <strong>پیوست اضافه کن</strong>
-                  <small>عکس، PDF یا هر فایل — بکش و اینجا رها کن، یا لمس کن (حداکثر {formatSize(MAX_ATTACHMENT_BYTES)})</small>
+                  <small>عکس از گالری، PDF یا هر فایل از مدیریت فایل — یا بکش و اینجا رها کن (حداکثر {formatSize(MAX_ATTACHMENT_BYTES)})</small>
                 </span>
                 <ImageIcon size={20} className="dropzone-ghost" />
               </button>
+
+              {/* gallery picker (photos) */}
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }}
+              />
+              {/* file-manager picker (any file) */}
               <input
                 ref={fileInputRef}
                 type="file"
+                accept="*/*"
                 multiple
                 hidden
                 onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }}
@@ -564,7 +694,7 @@ export default function App() {
 
           {/* نوار ابزار پایین */}
           <footer className="editor-toolbar">
-            <button className="tool-btn" onClick={() => fileInputRef.current?.click()}>
+            <button className="tool-btn" onClick={() => galleryInputRef.current?.click()}>
               <PaperclipIcon size={19} /><span>پیوست</span>
             </button>
             <button className="tool-btn tool-btn-primary" onClick={() => exportPdf(editingNote)}>
@@ -584,6 +714,119 @@ export default function App() {
             </button>
           </footer>
         </section>
+      )}
+
+      {/* ======================= SETTINGS / BACKUP SHEET ======================= */}
+      {panelOpen && (
+        <div className="sheet-overlay" onClick={() => setPanelOpen(false)}>
+          <section
+            className="settings-sheet"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="تنظیمات، پس‌زمینه و پشتیبان‌گیری"
+          >
+            <header className="sheet-head">
+              <span className="sheet-title"><SlidersIcon size={19} /> تنظیمات و پشتیبان‌گیری</span>
+              <button className="icon-btn icon-btn-sm" onClick={() => setPanelOpen(false)} aria-label="بستن">
+                <XIcon size={17} />
+              </button>
+            </header>
+
+            <div className="sheet-scroll">
+              {/* پس‌زمینه‌ها */}
+              <section className="sheet-section">
+                <h3 className="sheet-section-title"><PaletteIcon size={18} /> پس‌زمینه‌ی اپ</h3>
+                <p className="sheet-desc">یکی از مدل‌های پس‌زمینه را انتخاب کن؛ انتخابت ذخیره می‌شود.</p>
+                <div className="theme-grid">
+                  {THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      className={`theme-tile ${theme === t.id ? 'theme-tile-active' : ''}`}
+                      style={{ background: t.preview }}
+                      onClick={() => setTheme(t.id)}
+                      aria-label={`پس‌زمینه ${t.name}`}
+                    >
+                      <span className="theme-tile-name">{t.name}</span>
+                      {theme === t.id && (
+                        <span className="theme-check"><CheckIcon size={14} /></span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {/* پشتیبان‌گیری */}
+              <section className="sheet-section">
+                <h3 className="sheet-section-title"><DatabaseIcon size={18} /> پشتیبان‌گیری و بازیابی</h3>
+                <p className="sheet-desc">
+                  هر وقت خواستی یک نسخه کامل از همه یادداشت‌ها و پیوست‌ها ذخیره کن.
+                  در گوشی، فایل پشتیبان در پوشه دانلودها ذخیره می‌شود تا به پوشه دلخواهت منتقلش کنی؛
+                  در کروم دسکتاپ می‌توانی یک پوشه انتخاب کنی تا پشتیبان (با عکس‌ها و فایل‌ها) مستقیم همان‌جا ساخته شود.
+                </p>
+
+                <div className="folder-status">
+                  <FolderIcon size={18} />
+                  {dirHandle ? (
+                    <span>پوشه انتخاب‌شده: <strong>{dirName}</strong></span>
+                  ) : (
+                    <span>هنوز پوشه‌ای انتخاب نشده است.</span>
+                  )}
+                </div>
+
+                <div className="sheet-actions">
+                  <button className="sheet-btn" onClick={() => void chooseFolder()} disabled={backupBusy}>
+                    <FolderOpenIcon size={19} /> انتخاب پوشه در فایل‌های من
+                  </button>
+                  <button
+                    className="sheet-btn sheet-btn-primary"
+                    onClick={() => void saveBackupToChosenFolder()}
+                    disabled={!dirHandle || backupBusy}
+                  >
+                    <SaveIcon size={19} /> {backupBusy ? 'در حال ذخیره…' : 'ذخیره پشتیبان در پوشه انتخابی'}
+                  </button>
+                  <button
+                    className="sheet-btn"
+                    onClick={() => { downloadBackupJson(notes); showToast('فایل پشتیبان دانلود شد؛ از پوشه دانلودها به پوشه دلخواهت منتقلش کن.'); }}
+                    disabled={backupBusy}
+                  >
+                    <DownloadIcon size={19} /> دانلود فایل پشتیبان
+                  </button>
+                  <button className="sheet-btn" onClick={() => importInputRef.current?.click()} disabled={backupBusy}>
+                    <UploadIcon size={19} /> بازیابی از فایل پشتیبان
+                  </button>
+                </div>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  onChange={(e) => { void handleImportFile(e.target.files?.[0] ?? null); e.target.value = ''; }}
+                />
+
+                {pendingImport && (
+                  <div className="confirm-box">
+                    <p>
+                      در این فایل پشتیبان <strong>{faNum(pendingImport.length)} یادداشت</strong> پیدا شد.
+                      اگر بازیابی کنی، همه یادداشت‌های فعلی جایگزین می‌شوند. ادامه بدهم؟
+                    </p>
+                    <div className="confirm-row">
+                      <button className="sheet-btn sheet-btn-primary sheet-btn-sm" onClick={confirmImport}>
+                        بله، بازیابی کن
+                      </button>
+                      <button className="sheet-btn sheet-btn-sm" onClick={() => setPendingImport(null)}>
+                        لغو
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <p className="sheet-note">
+                  فایل پشتیبان شامل همه یادداشت‌ها و پیوست‌هاست؛ عکس‌ها داخل همان فایل ذخیره می‌شوند.
+                </p>
+              </section>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* ======================= PRINT SHEET (PDF) ======================= */}

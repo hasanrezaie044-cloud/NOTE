@@ -128,3 +128,49 @@ export const BookIcon = (p: P) => (
     <path d="M9 7h6" />
   </svg>
 );
+
+export const FolderIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+  </svg>
+);
+
+export const FolderOpenIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="m2.5 9 1.8-2.2A2 2 0 0 1 5.8 6h3.4l2 2.5h9.3a2 2 0 0 1 2 2.2L21 18a2 2 0 0 1-2 1.7H6.2a2 2 0 0 1-2-1.7L2.5 9Z" />
+    <path d="M2.5 9.5 4 17.5A2 2 0 0 0 6 19h12a2 2 0 0 0 2-1.5l1.5-8" />
+  </svg>
+);
+
+export const UploadIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 16V4m0 0 4 4m-4-4L8 8" />
+    <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+  </svg>
+);
+
+export const SaveIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 3h11l3 3v15H5Z" />
+    <path d="M8 3v5h7V3" />
+    <rect x="8" y="14" width="8" height="7" rx="1" />
+  </svg>
+);
+
+export const SlidersIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1" />
+    <circle cx="16" cy="7" r="2.2" />
+    <circle cx="10" cy="12" r="2.2" />
+    <circle cx="18" cy="17" r="2.2" />
+  </svg>
+);
+
+export const PaletteIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.8 0-.9-.7-1.4-.7-2.3 0-1 .8-1.7 1.9-1.7H17a4 4 0 0 0 4-4c0-4.7-4-8.2-9-8.2Z" />
+    <circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="16" cy="10.5" r="1" fill="currentColor" stroke="none" />
+  </svg>
+);
