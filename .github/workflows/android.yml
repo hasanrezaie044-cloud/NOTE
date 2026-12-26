@@ -37,6 +37,56 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
+      # Fail fast (on version tags) if the release signing secrets are missing.
+      # Only presence is tested — secret values are never printed.
+      - name: Check release signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          for s in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            v="${!s:-}"
+            if [ -z "$v" ]; then missing="$missing $s"; fi
+          done
+          if [ -n "$missing" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::Missing required signing secrets:$missing — signed release builds are mandatory for version tags. Add them under Settings > Secrets and variables > Actions."
+              exit 1
+            fi
+            echo "::warning::Release signing secrets not available ($missing) — this run will fall back to a DEBUG build."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Decode the base64 keystore into a temporary file outside the repo.
+      # The path is handed to later steps via GITHUB_ENV (KEYSTORE_PATH).
+      - name: Decode release keystore
+        if: steps.signing.outputs.available == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ks/note-release.jks"
+          export KEYSTORE_PATH="$RUNNER_TEMP/ks/note-release.jks"
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          test -s "$KEYSTORE_PATH" || { echo "::error::Decoded keystore file is empty."; exit 1; }
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::Keystore could not be opened with KEYSTORE_PASSWORD (wrong password or invalid keystore file?)."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -qi "$KEY_ALIAS"; then
+            echo "::error::KEY_ALIAS does not match any alias inside the keystore."
+            exit 1
+          fi
+          echo "::notice::Release keystore decoded and signing alias verified."
+
       - name: Install dependencies
         run: npm ci
 
@@ -46,8 +96,16 @@ jobs:
       - name: Sync Capacitor (web -> Android)
         run: npx cap sync android
 
-      - name: Build debug APK
+      # Signed RELEASE build when signing secrets are available (always on tags),
+      # otherwise a debug build so branch/PR checks still exercise the compile.
+      - name: Build release APK (signed)
+        if: steps.signing.outputs.available == 'true'
         working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          # KEYSTORE_PATH comes from the decode step via $GITHUB_ENV
         run: |
           chmod +x gradlew
           {
@@ -57,10 +115,10 @@ jobs:
             java -version 2>&1 | head -2
           } >> "$GITHUB_STEP_SUMMARY"
           set +e
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../gradle-build.log
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee ../gradle-build.log
           status=${PIPESTATUS[0]}
           {
-            echo "## Gradle exit code: $status"
+            echo "## Gradle (assembleRelease) exit code: $status"
             echo '```'
             tail -n 250 ../gradle-build.log
             echo '```'
@@ -74,6 +132,22 @@ jobs:
           done
           exit $status
 
+      - name: Build debug APK (signing secrets unavailable)
+        if: steps.signing.outputs.available != 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../gradle-build.log
+          status=${PIPESTATUS[0]}
+          {
+            echo "## Gradle (assembleDebug fallback) exit code: $status"
+            echo '```'
+            tail -n 250 ../gradle-build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
       - name: Upload gradle log
         if: always()
         uses: actions/upload-artifact@v4
@@ -82,34 +156,77 @@ jobs:
           path: gradle-build.log
           if-no-files-found: ignore
 
-      - name: Prepare APK artifact
+      # Prove the APK is genuinely signed with the release certificate:
+      # apksigner must verify, scheme v2 must be present, and the signer
+      # must NOT be the well-known Android Debug certificate.
+      - name: Verify release signature
+        if: steps.signing.outputs.available == 'true'
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk NOTE.apk
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "::error::Signed release APK not found at $APK"; ls -R android/app/build/outputs/apk/release 2>/dev/null; exit 1; }
+          BT="$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -n 1)"
+          echo "Using build-tools: $BT"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > verify-apksigner.txt 2>&1 || {
+            cat verify-apksigner.txt
+            echo "::error::apksigner verification FAILED — APK is not correctly signed."
+            exit 1
+          }
+          grep -E "Verified using|Signer #1 certificate" verify-apksigner.txt
+          if grep -qi "CN=Android Debug" verify-apksigner.txt; then
+            echo "::error::APK is signed with the DEBUG certificate — aborting."
+            exit 1
+          fi
+          if ! grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify-apksigner.txt; then
+            echo "::error::APK Signature Scheme v2 was not verified."
+            exit 1
+          fi
+          {
+            echo "## 🔏 Release signing verification"
+            echo ""
+            echo '```text'
+            grep -E "Verified using v[0-9] scheme|Signer #1 certificate (DN|SHA-256 digest)" verify-apksigner.txt
+            "$BT/aapt" dump badging "$APK" | grep -E "^package:|^application-label:"
+            echo '```'
+          } > release-info.md
+          cat release-info.md >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Signature verified::Release certificate confirmed (not the Android Debug cert). See step summary / release notes for DN + SHA-256."
+
+      - name: Prepare APK artifact
+        env:
+          SIGNING_AVAILABLE: ${{ steps.signing.outputs.available }}
+        run: |
+          if [ "$SIGNING_AVAILABLE" = "true" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk NOTE.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk NOTE.apk
+          fi
           ls -lh NOTE.apk
+          cat > release-notes.md <<'EOF'
+          ## NOTE — دفترچه یادداشت (اندروید)
+
+          فایل `NOTE.apk` را دانلود و روی گوشی نصب کن (در تنظیمات گوشی اجازه نصب از این منبع را بده). این نسخه با امضای دیجیتال Release امضا شده است؛ اگر نسخه قبلی (Debug) نصب است، اول آن را حذف کن.
+
+          - یادداشت رنگی دفترچه‌ای با دکمه +
+          - پیوست عکس از گالری و فایل از فایل‌های گوشی
+          - خروجی متن و اشتراک‌گذاری
+          - پشتیبان‌گیری در پوشه Documents/NOTE گوشی
+          - ۸ پس‌زمینه و آیکن مینیمال جدید
+          EOF
+          if [ -f release-info.md ]; then cat release-info.md >> release-notes.md; fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NOTE-apk
+          name: ${{ steps.signing.outputs.available == 'true' && 'NOTE-release-apk' || 'NOTE-apk' }}
           path: NOTE.apk
           if-no-files-found: error
 
-      # On a version tag (e.g. v1.0.0) also publish a GitHub Release with the APK attached,
+      # On a version tag (e.g. v1.0.7) also publish a GitHub Release with the signed APK attached,
       # so users get a permanent direct-download link: releases/download/<tag>/NOTE.apk
       - name: Publish GitHub Release with APK
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.available == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: NOTE.apk
           name: NOTE ${{ github.ref_name }}
-          body: |
-            ## NOTE — دفترچه یادداشت (اندروید)
-
-            فایل `NOTE.apk` را دانلود و روی گوشی نصب کن (در تنظیمات گوشی اجازه نصب از این منبع را بده).
-
-            - یادداشت رنگی دفترچه‌ای با دکمه +
-            - پیوست عکس از گالری و فایل از فایل‌های گوشی
-            - خروجی PDF و متن
-            - پشتیبان‌گیری در پوشه Documents/NOTE گوشی
-            - ۸ پس‌زمینه و آیکن مینیمال جدید
-          generate_release_notes: true
+          body_path: release-notes.md

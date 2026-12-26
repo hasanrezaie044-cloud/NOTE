@@ -7,3 +7,7 @@ dist/
 *.aab
 # Screenshot bundles (the individual PNGs in design/ are kept in the repo)
 design/*.zip
+# Release signing material — NEVER commit keystores or signing passwords
+*.jks
+*.keystore
+keystore.properties
