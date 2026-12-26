@@ -1,5 +1,8 @@
 name: Build Android APK
 
+permissions:
+  contents: write
+
 on:
   push:
     branches:
@@ -90,3 +93,23 @@ jobs:
           name: NOTE-apk
           path: NOTE.apk
           if-no-files-found: error
+
+      # On a version tag (e.g. v1.0.0) also publish a GitHub Release with the APK attached,
+      # so users get a permanent direct-download link: releases/download/<tag>/NOTE.apk
+      - name: Publish GitHub Release with APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: NOTE.apk
+          name: NOTE ${{ github.ref_name }}
+          body: |
+            ## NOTE — دفترچه یادداشت (اندروید)
+
+            فایل `NOTE.apk` را دانلود و روی گوشی نصب کن (در تنظیمات گوشی اجازه نصب از این منبع را بده).
+
+            - یادداشت رنگی دفترچه‌ای با دکمه +
+            - پیوست عکس از گالری و فایل از فایل‌های گوشی
+            - خروجی PDF و متن
+            - پشتیبان‌گیری در پوشه Documents/NOTE گوشی
+            - ۸ پس‌زمینه و آیکن مینیمال جدید
+          generate_release_notes: true
