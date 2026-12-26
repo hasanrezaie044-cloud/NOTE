@@ -1,0 +1,13 @@
+{
+  "name": "NOTE — دفترچه یادداشت",
+  "short_name": "NOTE",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f6f1e7",
+  "theme_color": "#12110f",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
