@@ -72,6 +72,9 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          # Tolerate stray CR/LF (and surrounding spaces for the alias) from pasting secrets.
+          KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')"
+          KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           mkdir -p "$RUNNER_TEMP/ks"
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ks/note-release.jks"
           export KEYSTORE_PATH="$RUNNER_TEMP/ks/note-release.jks"
@@ -81,8 +84,11 @@ jobs:
             echo "::error::Keystore could not be opened with KEYSTORE_PASSWORD (wrong password or invalid keystore file?)."
             exit 1
           fi
-          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -qi "$KEY_ALIAS"; then
-            echo "::error::KEY_ALIAS does not match any alias inside the keystore."
+          aliases="$(keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -E ", (PrivateKeyEntry|trustedCertEntry)" || true)"
+          if ! printf '%s\n' "$aliases" | grep -Fqi -- "$KEY_ALIAS"; then
+            echo "::error::KEY_ALIAS does not match any alias inside the keystore. Entry aliases present in the keystore (identifiers only, no secret material):"
+            printf '%s\n' "$aliases" | while IFS= read -r line; do echo "::error::  $line"; done
+            echo "::error::Fix the KEY_ALIAS secret to match one of the aliases above, then re-run."
             exit 1
           fi
           echo "::notice::Release keystore decoded and signing alias verified."
@@ -107,6 +113,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           # KEYSTORE_PATH comes from the decode step via $GITHUB_ENV
         run: |
+          # Tolerate stray CR/LF at the end of pasted secrets.
+          export KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')"
+          export KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
           chmod +x gradlew
           {
             echo "ANDROID_HOME=$ANDROID_HOME"
