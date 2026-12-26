@@ -9,7 +9,6 @@ import {
   formatSize,
   isImage,
   readFileAsDataUrl,
-  wordCount,
 } from './lib/utils';
 import {
   downloadBackupJson,
@@ -270,8 +269,6 @@ export default function App() {
     });
   }, [notes, query, filter]);
 
-  const totalAttachments = notes.reduce((s, n) => s + n.attachments.length, 0);
-  const pinnedCount = notes.filter((n) => n.pinned).length;
 
   /* ---------- CRUD ---------- */
   function cycleLayout() {
@@ -281,7 +278,7 @@ export default function App() {
         ? 'حالت نمایش: شبکه‌ای با پیش‌نمایش متن'
         : layout === 'grid'
           ? 'حالت نمایش: بزرگ'
-          : 'حالت نمایش: کوچک (فقط سربرگ و عنوان)',
+          : 'حالت نمایش: دفترچه‌ای (دفترچه‌های کوچک کنار هم)',
     );
   }
 
@@ -521,37 +518,25 @@ export default function App() {
       {/* ======================= HOME / NOTEBOOK SHELF ======================= */}
       <div className="screen">
         <header className="topbar">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden>
-              <BookIcon size={22} />
-            </span>
-            <span className="brand-name">NOTE</span>
-            <span className="brand-sub">دفترچه‌ی من</span>
-          </div>
+          <h1 className="home-title">یادداشت‌ها</h1>
           <button
-            className="ghost-btn"
+            className="icon-btn"
             onClick={() => setPanelOpen(true)}
+            aria-label="تنظیمات، پس‌زمینه و پشتیبان‌گیری"
             title="تنظیمات، پس‌زمینه و پشتیبان‌گیری در پوشه دلخواه"
           >
-            <SlidersIcon size={18} />
-            <span className="ghost-btn-label">پشتیبان و پس‌زمینه</span>
+            <SlidersIcon size={20} />
           </button>
         </header>
 
-        <section className="hero">
-          <p className="hero-eyebrow">دفترچه‌ی یادداشت رنگی و مینیمال</p>
-          <h1>امروز چی توی<br />ذهنته؟</h1>
-          <p className="hero-desc">
-            روی <strong>+</strong> بزن و بنویس.
-          </p>
-
+        <section className="home-tools">
           <label className="search-box">
-            <SearchIcon size={20} />
+            <SearchIcon size={19} />
             <input
               ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="جستجو در عنوان و متن یادداشت‌ها…"
+              placeholder="جستجو"
               aria-label="جستجو در یادداشت‌ها"
             />
             {query && (
@@ -564,34 +549,29 @@ export default function App() {
           <div className="chips-row">
             <div className="chips">
               <button className={`chip ${filter === 'all' ? 'chip-active' : ''}`} onClick={() => setFilter('all')}>
-                <BookIcon size={15} /> همه‌ی یادداشت‌ها <span className="chip-count">{faNum(notes.length)}</span>
+                همه
               </button>
               <button className={`chip ${filter === 'pinned' ? 'chip-active' : ''}`} onClick={() => setFilter('pinned')}>
-                <PinIcon size={15} /> سنجاق‌شده <span className="chip-count">{faNum(pinnedCount)}</span>
+                <PinIcon size={14} /> سنجاق‌شده
               </button>
               <button className={`chip ${filter === 'attached' ? 'chip-active' : ''}`} onClick={() => setFilter('attached')}>
-                <PaperclipIcon size={15} /> پیوست‌دار <span className="chip-count">{faNum(notes.filter((n) => n.attachments.length).length)}</span>
+                <PaperclipIcon size={14} /> پیوست‌دار
               </button>
             </div>
-            <div className="stats-side">
-              <p className="stats-line">
-                {faNum(notes.length)} یادداشت • {faNum(totalAttachments)} پیوست
-              </p>
-              <button
-                className="icon-btn icon-btn-sm layout-toggle"
-                onClick={cycleLayout}
-                aria-label="تغییر حالت نمایش دفترچه‌ها"
-                title="حالت نمایش دفترچه‌ها (کوچک / شبکه‌ای / بزرگ)"
-              >
-                {layout === 'mini' ? (
-                  <LayoutGridIcon size={18} />
-                ) : layout === 'grid' ? (
-                  <BookIcon size={18} />
-                ) : (
-                  <LayoutLargeIcon size={18} />
-                )}
-              </button>
-            </div>
+            <button
+              className="icon-btn icon-btn-sm layout-toggle"
+              onClick={cycleLayout}
+              aria-label="تغییر حالت نمایش دفترچه‌ها"
+              title="حالت نمایش دفترچه‌ها (دفترچه‌ای / شبکه‌ای / بزرگ)"
+            >
+              {layout === 'mini' ? (
+                <LayoutGridIcon size={18} />
+              ) : layout === 'grid' ? (
+                <BookIcon size={18} />
+              ) : (
+                <LayoutLargeIcon size={18} />
+              )}
+            </button>
           </div>
         </section>
 
@@ -631,27 +611,27 @@ export default function App() {
                   <article
                     key={note.id}
                     className="notebook-card"
-                    style={{ '--soft': c.soft, '--deep': c.deep, '--ink-on-deep': c.ink, '--tilt': `${i % 2 === 0 ? -0.4 : 0.4}deg` } as React.CSSProperties}
+                    style={{ '--soft': c.soft, '--deep': c.deep, '--ink-on-deep': c.ink } as React.CSSProperties}
                     onClick={() => { setEditingId(note.id); setConfirmDelete(false); }}
                     tabIndex={0}
                     role="button"
                     aria-label={`بازکردن یادداشت ${note.title || 'بدون عنوان'}`}
                     onKeyDown={(e) => { if (e.key === 'Enter') { setEditingId(note.id); setConfirmDelete(false); } }}
                   >
-                    <div className="card-spiral" aria-hidden>
-                      {Array.from({ length: 6 }).map((_, s) => (
-                        <span key={s} className="spiral-hole" />
-                      ))}
-                    </div>
+                    {/* جلد دفترچه: نوار رنگی با سوراخ‌های فنر */}
                     <div className="card-cover">
-                      <span className="card-date">{formatDate(note.updatedAt)}</span>
+                      <div className="card-spiral" aria-hidden>
+                        {Array.from({ length: 5 }).map((_, s) => (
+                          <span key={s} className="spiral-hole" />
+                        ))}
+                      </div>
                       <button
                         className={`pin-btn ${note.pinned ? 'pin-btn-active' : ''}`}
                         onClick={(e) => togglePin(e, note.id, note.pinned)}
                         aria-label={note.pinned ? 'برداشتن سنجاق' : 'سنجاق کردن یادداشت'}
                         title={note.pinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
                       >
-                        <PinIcon size={17} filled={note.pinned} />
+                        <PinIcon size={15} filled={note.pinned} />
                       </button>
                     </div>
 
@@ -668,13 +648,17 @@ export default function App() {
                       )}
 
                       <div className="card-foot">
-                        <span>{faNum(wordCount(note.body))} واژه</span>
+                        <span className="card-date">{formatDate(note.updatedAt)}</span>
                         {note.attachments.length > 0 && (
                           <span className="foot-att">
-                            <PaperclipIcon size={14} /> {faNum(note.attachments.length)} پیوست
+                            <PaperclipIcon size={13} /> {faNum(note.attachments.length)}
                           </span>
                         )}
-                        <span className="foot-color-dot" style={{ background: c.deep }} title={c.name} />
+                        {note.pinned && (
+                          <span className="foot-pin" title="سنجاق‌شده">
+                            <PinIcon size={13} filled />
+                          </span>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -684,15 +668,11 @@ export default function App() {
           )}
         </main>
 
-        <footer className="footer">
-          یادداشت‌ها روی همین گوشی ذخیره می‌شوند • از «پشتیبان و پس‌زمینه» بالا فایل‌هایت را در پوشه دلخواهت ذخیره کن
-        </footer>
       </div>
 
       {/* ======================= FAB + ======================= */}
       <button className="fab" onClick={createNote} aria-label="ساخت یادداشت جدید" title="یادداشت جدید">
-        <PlusIcon size={30} />
-        <span className="fab-label">یادداشت جدید</span>
+        <PlusIcon size={28} />
       </button>
 
       {/* ======================= EDITOR PAGE ======================= */}
@@ -713,7 +693,6 @@ export default function App() {
             <button className="icon-btn" onClick={closeEditor} aria-label="بازگشت به دفترچه‌ها">
               <BackIcon size={21} />
             </button>
-            <span className="editor-topbar-title">{editingNote.title.trim() ? 'ویرایش یادداشت' : 'یادداشت جدید'}</span>
             <div className="editor-topbar-actions">
               <button
                 className="icon-btn"
@@ -948,8 +927,8 @@ export default function App() {
                     aria-label="نمایش کوچک دفترچه‌ها"
                   >
                     <LayoutGridIcon size={26} />
-                    <span>کوچک</span>
-                    <small>فقط سربرگ و عنوان، مرتب کنار هم</small>
+                    <span>دفترچه‌ای</span>
+                    <small>دفترچه‌های کوچک با جلد رنگی، فقط عنوان</small>
                   </button>
                   <button
                     className={`layout-option ${layout === 'grid' ? 'layout-option-active' : ''}`}

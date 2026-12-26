@@ -24,13 +24,13 @@ export interface AppTheme {
 }
 
 export const THEMES: AppTheme[] = [
-  { id: 'cream', name: 'کرم کاغذی', preview: 'linear-gradient(135deg,#faf5ea,#f3ead6)' },
-  { id: 'white', name: 'سفید مینیمال', preview: '#ffffff' },
-  { id: 'peach', name: 'هلویی غروب', preview: 'linear-gradient(135deg,#ffe9d6,#ffd6e0)' },
-  { id: 'sky', name: 'آسمانی', preview: 'linear-gradient(135deg,#e3f2ff,#c3e2ff)' },
-  { id: 'mint', name: 'نعنایی', preview: 'linear-gradient(135deg,#e2f7ec,#bfe9d5)' },
-  { id: 'lavender', name: 'یاسی', preview: 'linear-gradient(135deg,#efeaff,#d9c8ff)' },
-  { id: 'lined', name: 'خط‌دار دفترچه', preview: 'repeating-linear-gradient(180deg,#fffdf7 0 9px,#e9e1cd 9px 10px)' },
+  { id: 'cream', name: 'کرم مینیمال', preview: '#FAF9F6' },
+  { id: 'white', name: 'سفید', preview: '#ffffff' },
+  { id: 'peach', name: 'هلویی', preview: '#FFF3E8' },
+  { id: 'sky', name: 'آسمانی', preview: '#EEF6FF' },
+  { id: 'mint', name: 'نعنایی', preview: '#EFFAF3' },
+  { id: 'lavender', name: 'یاسی', preview: '#F4EFFF' },
+  { id: 'lined', name: 'خط‌دار', preview: 'repeating-linear-gradient(180deg,#fffdf7 0 9px,#e9e1cd 9px 10px)' },
   { id: 'dark', name: 'تیره مدرن', preview: 'linear-gradient(135deg,#2b2822,#12110f)', dark: true },
 ];
 
