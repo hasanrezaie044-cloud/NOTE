@@ -166,6 +166,31 @@ export const SlidersIcon = (p: P) => (
   </svg>
 );
 
+export const LayoutGridIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="4" y="4" width="7" height="7" rx="1.8" />
+    <rect x="13" y="4" width="7" height="7" rx="1.8" />
+    <rect x="4" y="13" width="7" height="7" rx="1.8" />
+    <rect x="13" y="13" width="7" height="7" rx="1.8" />
+  </svg>
+);
+
+export const LayoutListIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+    <circle cx="4.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const LayoutLargeIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="4" y="5" width="16" height="14" rx="2.5" />
+    <path d="M8.5 10h7M8.5 14h4.5" />
+  </svg>
+);
+
 export const PaletteIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.8 0-.9-.7-1.4-.7-2.3 0-1 .8-1.7 1.9-1.7H17a4 4 0 0 0 4-4c0-4.7-4-8.2-9-8.2Z" />

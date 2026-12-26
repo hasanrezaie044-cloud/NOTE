@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { COLORS, SEED_NOTES, THEMES, colorOf } from './data';
 import type { Attachment, Note } from './types';
 import {
@@ -28,6 +30,9 @@ import {
   FolderIcon,
   FolderOpenIcon,
   ImageIcon,
+  LayoutGridIcon,
+  LayoutLargeIcon,
+  LayoutListIcon,
   PaletteIcon,
   PaperclipIcon,
   PdfIcon,
@@ -44,6 +49,28 @@ import {
 
 const STORAGE_KEY = 'note-app-v1';
 const THEME_KEY = 'note-theme-v1';
+const LAYOUT_KEY = 'note-layout-v1';
+const DEFAULT_COLOR_KEY = 'note-default-color-v1';
+
+type LayoutMode = 'large' | 'list' | 'grid';
+
+function loadLayout(): LayoutMode {
+  try {
+    const v = localStorage.getItem(LAYOUT_KEY);
+    return v === 'list' || v === 'grid' ? v : 'large';
+  } catch {
+    return 'large';
+  }
+}
+
+function loadDefaultColor(): string {
+  try {
+    const v = localStorage.getItem(DEFAULT_COLOR_KEY);
+    return COLORS.some((c) => c.id === v) ? (v as string) : 'butter';
+  } catch {
+    return 'butter';
+  }
+}
 const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024; // 3MB per file — localStorage friendly
 
 type Filter = 'all' | 'pinned' | 'attached';
@@ -78,6 +105,9 @@ function isEmptyNote(n: Note) {
 export default function App() {
   const [notes, setNotes] = useState<Note[]>(loadNotes);
   const [theme, setTheme] = useState<string>(loadTheme);
+  const [layout, setLayout] = useState<LayoutMode>(loadLayout);
+  const [defaultColor, setDefaultColor] = useState<string>(loadDefaultColor);
+  const [colorPopOpen, setColorPopOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -112,6 +142,74 @@ export default function App() {
     const meta = document.querySelector('meta[name="theme-color"]');
     meta?.setAttribute('content', theme === 'dark' ? '#161410' : '#12110f');
   }, [theme]);
+
+  /* persist layout + default notebook color */
+  useEffect(() => {
+    try {
+      localStorage.setItem(LAYOUT_KEY, layout);
+    } catch {
+      /* ignore */
+    }
+  }, [layout]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DEFAULT_COLOR_KEY, defaultColor);
+    } catch {
+      /* ignore */
+    }
+  }, [defaultColor]);
+
+  /* mark the page as native (APK) so CSS can pad above/below Android system bars */
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      document.documentElement.classList.add('native-app');
+    }
+  }, []);
+
+  /*
+   * Android hardware/gesture back button:
+   * - settings panel open  -> close it
+   * - editor open          -> back to the shelf (note is autosaved; empty notes are discarded)
+   * - search active        -> clear search
+   * - home                 -> double-press to exit (with a toast hint)
+   */
+  const lastBackAtRef = useRef(0);
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | undefined;
+    CapacitorApp.addListener('backButton', () => {
+      if (colorPopOpen) {
+        setColorPopOpen(false);
+        return;
+      }
+      if (panelOpen) {
+        setPanelOpen(false);
+        return;
+      }
+      if (editingId) {
+        closeEditor();
+        return;
+      }
+      if (query) {
+        setQuery('');
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackAtRef.current < 2000) {
+        void CapacitorApp.exitApp();
+      } else {
+        lastBackAtRef.current = now;
+        showToast('برای خروج از برنامه، برگرد را دوباره بزن.');
+      }
+    }).then((h) => {
+      handle = h;
+    });
+    return () => {
+      void handle?.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelOpen, editingId, query, colorPopOpen]);
 
   /* ---------- persistence ---------- */
   useEffect(() => {
@@ -173,8 +271,19 @@ export default function App() {
   const pinnedCount = notes.filter((n) => n.pinned).length;
 
   /* ---------- CRUD ---------- */
+  function cycleLayout() {
+    setLayout((l) => (l === 'large' ? 'list' : l === 'list' ? 'grid' : 'large'));
+    showToast(
+      layout === 'large'
+        ? 'حالت نمایش: ردیفی'
+        : layout === 'list'
+          ? 'حالت نمایش: شبکه‌ای (دفترچه‌های کوچک کنار هم)'
+          : 'حالت نمایش: بزرگ',
+    );
+  }
+
   function createNote() {
-    const color = COLORS[notes.length % COLORS.length].id;
+    const color = defaultColor;
     const note: Note = {
       id: Math.random().toString(36).slice(2, 9) + Date.now().toString(36),
       title: '',
@@ -199,6 +308,25 @@ export default function App() {
     setEditingId(null);
     setConfirmDelete(false);
     setDragging(false);
+    setColorPopOpen(false);
+  }
+
+  /** Explicit save button: persists right away and returns to the shelf. */
+  function saveAndClose() {
+    if (!editingNote) return;
+    if (isEmptyNote(editingNote)) {
+      closeEditor();
+      showToast('یادداشتی نوشته نشده بود.');
+      return;
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+    } catch {
+      showToast('فضای ذخیره‌سازی پر شده است؛ یک پیوست بزرگ را حذف کن.');
+      return;
+    }
+    showToast('یادداشت ذخیره شد.');
+    closeEditor();
   }
 
   function updateNote(id: string, patch: Partial<Note>) {
@@ -408,18 +536,34 @@ export default function App() {
           <div className="chips-row">
             <div className="chips">
               <button className={`chip ${filter === 'all' ? 'chip-active' : ''}`} onClick={() => setFilter('all')}>
-                همه‌ی یادداشت‌ها <span className="chip-count">{faNum(notes.length)}</span>
+                <BookIcon size={15} /> همه‌ی یادداشت‌ها <span className="chip-count">{faNum(notes.length)}</span>
               </button>
               <button className={`chip ${filter === 'pinned' ? 'chip-active' : ''}`} onClick={() => setFilter('pinned')}>
-                سنجاق‌شده <span className="chip-count">{faNum(pinnedCount)}</span>
+                <PinIcon size={15} /> سنجاق‌شده <span className="chip-count">{faNum(pinnedCount)}</span>
               </button>
               <button className={`chip ${filter === 'attached' ? 'chip-active' : ''}`} onClick={() => setFilter('attached')}>
-                پیوست‌دار <span className="chip-count">{faNum(notes.filter((n) => n.attachments.length).length)}</span>
+                <PaperclipIcon size={15} /> پیوست‌دار <span className="chip-count">{faNum(notes.filter((n) => n.attachments.length).length)}</span>
               </button>
             </div>
-            <p className="stats-line">
-              {faNum(notes.length)} یادداشت • {faNum(totalAttachments)} پیوست
-            </p>
+            <div className="stats-side">
+              <p className="stats-line">
+                {faNum(notes.length)} یادداشت • {faNum(totalAttachments)} پیوست
+              </p>
+              <button
+                className="icon-btn icon-btn-sm layout-toggle"
+                onClick={cycleLayout}
+                aria-label="تغییر حالت نمایش دفترچه‌ها"
+                title="حالت نمایش دفترچه‌ها (بزرگ / ردیفی / شبکه‌ای)"
+              >
+                {layout === 'large' ? (
+                  <LayoutLargeIcon size={18} />
+                ) : layout === 'list' ? (
+                  <LayoutListIcon size={18} />
+                ) : (
+                  <LayoutGridIcon size={18} />
+                )}
+              </button>
+            </div>
           </div>
         </section>
 
@@ -451,7 +595,7 @@ export default function App() {
               )}
             </div>
           ) : (
-            <div className="note-grid">
+            <div className={`note-grid layout-${layout}`}>
               {filtered.map((note, i) => {
                 const c = colorOf(note.color);
                 const imgs = imageAttachments(note);
@@ -543,23 +687,32 @@ export default function App() {
             </button>
             <span className="editor-topbar-title">{editingNote.title.trim() ? 'ویرایش یادداشت' : 'یادداشت جدید'}</span>
             <div className="editor-topbar-actions">
-              <span className="saved-badge"><CheckIcon size={14} /> ذخیره شد</span>
+              <button className="save-btn" onClick={saveAndClose} aria-label="ذخیره یادداشت" title="ذخیره و بازگشت به دفترچه‌ها">
+                <CheckIcon size={16} /> ذخیره
+              </button>
+              <button
+                className="icon-btn"
+                onClick={() => setColorPopOpen((v) => !v)}
+                aria-label="رنگ دفترچه"
+                title={`رنگ دفترچه: ${editingColor.name}`}
+              >
+                <span className="palette-dot" style={{ background: editingColor.deep }} />
+              </button>
               <button
                 className={`icon-btn ${editingNote.pinned ? 'icon-btn-active' : ''}`}
                 onClick={() => updateNote(editingNote.id, { pinned: !editingNote.pinned })}
                 aria-label="سنجاق کردن"
                 title="سنجاق کردن"
               >
-                <PinIcon size={19} filled={editingNote.pinned} />
+                <PinIcon size={22} filled={editingNote.pinned} />
               </button>
             </div>
           </header>
 
-          <div className="editor-scroll">
-            {/* رنگ دفترچه */}
-            <div className="color-row">
-              <span className="color-label">رنگ دفترچه</span>
-              <div className="color-dots">
+          {colorPopOpen && (
+            <div className="color-popover" role="dialog" aria-label="انتخاب رنگ دفترچه">
+              <p className="color-popover-title"><PaletteIcon size={16} /> رنگ دفترچه: {editingColor.name}</p>
+              <div className="color-dots color-dots-lg">
                 {COLORS.map((c) => (
                   <button
                     key={c.id}
@@ -567,14 +720,18 @@ export default function App() {
                     style={{ background: c.deep }}
                     title={c.name}
                     aria-label={`رنگ ${c.name}`}
-                    onClick={() => updateNote(editingNote.id, { color: c.id })}
+                    onClick={() => {
+                      updateNote(editingNote.id, { color: c.id });
+                      setColorPopOpen(false);
+                    }}
                   />
                 ))}
               </div>
-              <span className="color-name">{editingColor.name}</span>
             </div>
+          )}
 
-            {/* اول عنوان، بعد متن */}
+          <div className="editor-scroll">
+            {/* اول عنوان، بعد متن — رنگ دفترچه از دکمه پالت بالای صفحه انتخاب می‌شود */}
             <input
               ref={titleRef}
               className="title-input"
@@ -652,10 +809,10 @@ export default function App() {
 
               <div className="attach-choices">
                 <button className="attach-choice" onClick={() => galleryInputRef.current?.click()}>
-                  <ImageIcon size={19} /> از گالری عکس
+                  <ImageIcon size={22} /> از گالری عکس
                 </button>
                 <button className="attach-choice" onClick={() => fileInputRef.current?.click()}>
-                  <FolderIcon size={19} /> از فایل‌های گوشی
+                  <FolderIcon size={22} /> از فایل‌های گوشی
                 </button>
               </div>
 
@@ -695,22 +852,22 @@ export default function App() {
           {/* نوار ابزار پایین */}
           <footer className="editor-toolbar">
             <button className="tool-btn" onClick={() => galleryInputRef.current?.click()}>
-              <PaperclipIcon size={19} /><span>پیوست</span>
+              <PaperclipIcon size={22} /><span>پیوست</span>
             </button>
             <button className="tool-btn tool-btn-primary" onClick={() => exportPdf(editingNote)}>
-              <PdfIcon size={19} /><span>خروجی PDF</span>
+              <PdfIcon size={22} /><span>خروجی PDF</span>
             </button>
             <button className="tool-btn" onClick={() => { void downloadNoteAsText(editingNote).then((native) => showToast(native ? 'در پوشه Documents/NOTE ذخیره شد.' : 'فایل متن یادداشت دانلود شد.')).catch(() => showToast('ذخیره فایل ممکن نشد.')); }}>
-              <FileTextIcon size={19} /><span>خروجی متن</span>
+              <FileTextIcon size={22} /><span>خروجی متن</span>
             </button>
             <button className="tool-btn" onClick={() => void shareNote(editingNote)}>
-              <ShareIcon size={19} /><span>اشتراک</span>
+              <ShareIcon size={22} /><span>اشتراک</span>
             </button>
             <button
               className={`tool-btn tool-btn-danger ${confirmDelete ? 'tool-btn-confirm' : ''}`}
               onClick={deleteEditingNote}
             >
-              <TrashIcon size={19} /><span>{confirmDelete ? 'حذف کن؟' : 'حذف'}</span>
+              <TrashIcon size={22} /><span>{confirmDelete ? 'حذف کن؟' : 'حذف'}</span>
             </button>
           </footer>
         </section>
@@ -726,7 +883,7 @@ export default function App() {
             aria-label="تنظیمات، پس‌زمینه و پشتیبان‌گیری"
           >
             <header className="sheet-head">
-              <span className="sheet-title"><SlidersIcon size={19} /> تنظیمات و پشتیبان‌گیری</span>
+              <span className="sheet-title"><SlidersIcon size={22} /> تنظیمات و پشتیبان‌گیری</span>
               <button className="icon-btn icon-btn-sm" onClick={() => setPanelOpen(false)} aria-label="بستن">
                 <XIcon size={17} />
               </button>
@@ -755,6 +912,62 @@ export default function App() {
                 </div>
               </section>
 
+              {/* حالت نمایش دفترچه‌ها */}
+              <section className="sheet-section">
+                <h3 className="sheet-section-title"><LayoutLargeIcon size={18} /> حالت نمایش دفترچه‌ها</h3>
+                <p className="sheet-desc">اندازه و چیدمان دفترچه‌ها در صفحه اصلی را انتخاب کن.</p>
+                <div className="layout-options">
+                  <button
+                    className={`layout-option ${layout === 'large' ? 'layout-option-active' : ''}`}
+                    onClick={() => setLayout('large')}
+                    aria-label="نمایش بزرگ دفترچه‌ها"
+                  >
+                    <LayoutLargeIcon size={26} />
+                    <span>بزرگ</span>
+                    <small>یک دفترچه در هر ردیف، با جزئیات کامل</small>
+                  </button>
+                  <button
+                    className={`layout-option ${layout === 'list' ? 'layout-option-active' : ''}`}
+                    onClick={() => setLayout('list')}
+                    aria-label="نمایش ردیفی دفترچه‌ها"
+                  >
+                    <LayoutListIcon size={26} />
+                    <span>ردیفی</span>
+                    <small>ردیف‌های تمام‌عرض و جمع‌وجور</small>
+                  </button>
+                  <button
+                    className={`layout-option ${layout === 'grid' ? 'layout-option-active' : ''}`}
+                    onClick={() => setLayout('grid')}
+                    aria-label="نمایش شبکه‌ای دفترچه‌ها"
+                  >
+                    <LayoutGridIcon size={26} />
+                    <span>شبکه‌ای</span>
+                    <small>دفترچه‌های کوچک کنار هم</small>
+                  </button>
+                </div>
+              </section>
+
+              {/* رنگ پیش‌فرض دفترچه‌های جدید */}
+              <section className="sheet-section">
+                <h3 className="sheet-section-title"><PaletteIcon size={18} /> رنگ دفترچه‌ها</h3>
+                <p className="sheet-desc">
+                  رنگ پیش‌فرض یادداشت‌های جدید؛ رنگ هر یادداشت را بعداً از دکمه پالت بالای صفحه همان یادداشت می‌توانی عوض کنی.
+                </p>
+                <div className="color-dots color-dots-lg">
+                  {COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      className={`color-dot ${defaultColor === c.id ? 'color-dot-active' : ''}`}
+                      style={{ background: c.deep }}
+                      title={c.name}
+                      aria-label={`رنگ پیش‌فرض ${c.name}`}
+                      onClick={() => setDefaultColor(c.id)}
+                    />
+                  ))}
+                </div>
+                <p className="sheet-note">رنگ پیش‌فرض فعلی: {colorOf(defaultColor).name}</p>
+              </section>
+
               {/* پشتیبان‌گیری */}
               <section className="sheet-section">
                 <h3 className="sheet-section-title"><DatabaseIcon size={18} /> پشتیبان‌گیری و بازیابی</h3>
@@ -776,24 +989,24 @@ export default function App() {
 
                 <div className="sheet-actions">
                   <button className="sheet-btn" onClick={() => void chooseFolder()} disabled={backupBusy}>
-                    <FolderOpenIcon size={19} /> انتخاب پوشه در فایل‌های من
+                    <FolderOpenIcon size={22} /> انتخاب پوشه در فایل‌های من
                   </button>
                   <button
                     className="sheet-btn sheet-btn-primary"
                     onClick={() => void saveBackupToChosenFolder()}
                     disabled={!dirHandle || backupBusy}
                   >
-                    <SaveIcon size={19} /> {backupBusy ? 'در حال ذخیره…' : 'ذخیره پشتیبان در پوشه انتخابی'}
+                    <SaveIcon size={22} /> {backupBusy ? 'در حال ذخیره…' : 'ذخیره پشتیبان در پوشه انتخابی'}
                   </button>
                   <button
                     className="sheet-btn"
                     onClick={() => { void downloadBackupJson(notes).then((native) => showToast(native ? 'پشتیبان در پوشه Documents/NOTE ذخیره شد.' : 'فایل پشتیبان دانلود شد؛ از پوشه دانلودها به پوشه دلخواهت منتقلش کن.')).catch(() => showToast('ذخیره پشتیبان ممکن نشد.')); }}
                     disabled={backupBusy}
                   >
-                    <DownloadIcon size={19} /> دانلود فایل پشتیبان
+                    <DownloadIcon size={22} /> دانلود فایل پشتیبان
                   </button>
                   <button className="sheet-btn" onClick={() => importInputRef.current?.click()} disabled={backupBusy}>
-                    <UploadIcon size={19} /> بازیابی از فایل پشتیبان
+                    <UploadIcon size={22} /> بازیابی از فایل پشتیبان
                   </button>
                 </div>
                 <input

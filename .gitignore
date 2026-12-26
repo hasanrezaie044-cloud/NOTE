@@ -5,3 +5,5 @@ dist/
 # Built Android packages (distributed via GitHub Releases / Actions artifacts)
 *.apk
 *.aab
+# Screenshot bundles (the individual PNGs in design/ are kept in the repo)
+design/*.zip
