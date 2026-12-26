@@ -9,6 +9,8 @@ buildscript {
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
         classpath 'com.google.gms:google-services:4.4.4'
+        // Kotlin support for Kotlin-based Capacitor plugins (e.g. @capacitor/filesystem v9)
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
@@ -21,6 +23,18 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+    }
+}
+
+// The @capacitor/filesystem Android library is written in Kotlin and uses a
+// `kotlin {}` block, but it never applies the kotlin-android plugin itself.
+// Apply it as soon as that library plugin is applied to the module, so the
+// `kotlin {}` extension exists when the module's build script evaluates it.
+subprojects { project ->
+    project.plugins.withId('com.android.library') {
+        if (project.name == 'capacitor-filesystem') {
+            project.apply plugin: 'kotlin-android'
+        }
     }
 }
 
