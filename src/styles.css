@@ -557,26 +557,6 @@ input, textarea { font-family: inherit; }
   border-radius: 999px;
 }
 
-/* explicit save button in the editor top bar */
-.save-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 42px;
-  padding: 10px 17px;
-  border-radius: 999px;
-  border: 1.5px solid var(--ink);
-  background: var(--ink);
-  color: var(--paper);
-  font-size: 14px;
-  font-weight: 900;
-  box-shadow: 0 8px 18px -8px rgba(23, 21, 15, 0.55);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-  flex-shrink: 0;
-}
-.save-btn:hover { transform: translateY(-1px); box-shadow: var(--shadow-card); }
-.save-btn:active { transform: scale(0.96); }
-
 .palette-dot {
   display: block;
   width: 22px; height: 22px;
@@ -643,23 +623,17 @@ input, textarea { font-family: inherit; }
 .title-input {
   width: 100%;
   border: 0;
+  border-bottom: 1.5px dashed rgba(23, 21, 15, 0.16);
   outline: none;
   background: transparent;
   font-size: clamp(28px, 5vw, 40px);
   font-weight: 900;
   line-height: 1.45;
   color: var(--ink);
-  padding: 10px 2px 4px;
+  padding: 10px 2px 14px;
+  margin-bottom: 16px;
 }
 .title-input::placeholder { color: var(--ink-faint); opacity: 0.65; }
-
-.meta-row {
-  display: flex; flex-wrap: wrap; gap: 8px 18px;
-  font-size: 13px; font-weight: 600; color: var(--ink-faint);
-  padding-bottom: 14px;
-  border-bottom: 1.5px dashed rgba(23, 21, 15, 0.16);
-  margin-bottom: 6px;
-}
 
 .body-textarea {
   width: 100%;

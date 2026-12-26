@@ -23,6 +23,7 @@ import {
   BackIcon,
   BookIcon,
   CheckIcon,
+  CopyIcon,
   DatabaseIcon,
   DownloadIcon,
   FileIcon,
@@ -394,22 +395,48 @@ export default function App() {
     window.setTimeout(() => window.print(), 120);
   }
 
+  /** Copies ONLY the body text — the title is never included. */
+  async function copyBodyText(note: Note) {
+    if (!note.body.trim()) {
+      showToast('متنی برای کپی‌کردن نیست؛ اول متن یادداشت را بنویس.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(note.body);
+      showToast('فقط متن یادداشت کپی شد.');
+      return;
+    } catch {
+      /* fall through to the legacy fallback below */
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = note.body;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('فقط متن یادداشت کپی شد.');
+    } catch {
+      showToast('کپی‌کردن ممکن نشد.');
+    }
+  }
+
   async function shareNote(note: Note) {
-    const text = `${note.title || 'یادداشت بدون عنوان'}\n\n${note.body}`;
+    if (!note.body.trim()) {
+      showToast('متنی برای اشتراک‌گذاری نیست؛ اول متن یادداشت را بنویس.');
+      return;
+    }
     if (navigator.share) {
       try {
-        await navigator.share({ title: note.title || 'یادداشت', text });
+        await navigator.share({ text: note.body });
         return;
       } catch {
         return; // user dismissed
       }
     }
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('متن یادداشت کپی شد.');
-    } catch {
-      showToast('کپی‌کردن ممکن نشد.');
-    }
+    await copyBodyText(note);
   }
 
   /* ---------- backup & restore ---------- */
@@ -688,9 +715,6 @@ export default function App() {
             </button>
             <span className="editor-topbar-title">{editingNote.title.trim() ? 'ویرایش یادداشت' : 'یادداشت جدید'}</span>
             <div className="editor-topbar-actions">
-              <button className="save-btn" onClick={saveAndClose} aria-label="ذخیره یادداشت" title="ذخیره و بازگشت به دفترچه‌ها">
-                <CheckIcon size={16} /> ذخیره
-              </button>
               <button
                 className="icon-btn"
                 onClick={() => setColorPopOpen((v) => !v)}
@@ -748,12 +772,6 @@ export default function App() {
               aria-label="عنوان یادداشت"
               maxLength={140}
             />
-
-            <div className="meta-row">
-              <span>آخرین ویرایش: {formatDate(editingNote.updatedAt, true)}</span>
-              <span>{faNum(wordCount(editingNote.body))} واژه</span>
-              <span>{faNum(editingNote.body.length)} نویسه</span>
-            </div>
 
             <textarea
               ref={bodyRef}
@@ -850,12 +868,18 @@ export default function App() {
             </div>
           </div>
 
-          {/* نوار ابزار پایین */}
+          {/* نوار ابزار پایین — سمت راست: پیوست، ذخیره (مشکی)، کپی متن، PDF، خروجی متن، اشتراک، حذف */}
           <footer className="editor-toolbar">
             <button className="tool-btn" onClick={() => galleryInputRef.current?.click()}>
               <PaperclipIcon size={22} /><span>پیوست</span>
             </button>
-            <button className="tool-btn tool-btn-primary" onClick={() => exportPdf(editingNote)}>
+            <button className="tool-btn tool-btn-primary" onClick={saveAndClose} aria-label="ذخیره یادداشت" title="ذخیره یادداشت و بازگشت به دفترچه‌ها">
+              <SaveIcon size={22} /><span>ذخیره</span>
+            </button>
+            <button className="tool-btn" onClick={() => void copyBodyText(editingNote)} aria-label="کپی متن یادداشت" title="کپی فقط متن یادداشت، بدون عنوان">
+              <CopyIcon size={22} /><span>کپی متن</span>
+            </button>
+            <button className="tool-btn" onClick={() => exportPdf(editingNote)}>
               <PdfIcon size={22} /><span>خروجی PDF</span>
             </button>
             <button className="tool-btn" onClick={() => { void downloadNoteAsText(editingNote).then((native) => showToast(native ? 'در پوشه Documents/NOTE ذخیره شد.' : 'فایل متن یادداشت دانلود شد.')).catch(() => showToast('ذخیره فایل ممکن نشد.')); }}>
