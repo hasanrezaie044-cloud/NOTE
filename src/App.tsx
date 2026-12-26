@@ -700,7 +700,7 @@ export default function App() {
             <button className="tool-btn tool-btn-primary" onClick={() => exportPdf(editingNote)}>
               <PdfIcon size={19} /><span>خروجی PDF</span>
             </button>
-            <button className="tool-btn" onClick={() => { downloadNoteAsText(editingNote); showToast('فایل متن یادداشت دانلود شد.'); }}>
+            <button className="tool-btn" onClick={() => { void downloadNoteAsText(editingNote).then((native) => showToast(native ? 'در پوشه Documents/NOTE ذخیره شد.' : 'فایل متن یادداشت دانلود شد.')).catch(() => showToast('ذخیره فایل ممکن نشد.')); }}>
               <FileTextIcon size={19} /><span>خروجی متن</span>
             </button>
             <button className="tool-btn" onClick={() => void shareNote(editingNote)}>
@@ -761,6 +761,7 @@ export default function App() {
                 <p className="sheet-desc">
                   هر وقت خواستی یک نسخه کامل از همه یادداشت‌ها و پیوست‌ها ذخیره کن.
                   در گوشی، فایل پشتیبان در پوشه دانلودها ذخیره می‌شود تا به پوشه دلخواهت منتقلش کنی؛
+                  داخل اپ اندروید (APK) پشتیبان مستقیم در پوشه Documents/NOTE در فایل‌های گوشی ذخیره می‌شود؛
                   در کروم دسکتاپ می‌توانی یک پوشه انتخاب کنی تا پشتیبان (با عکس‌ها و فایل‌ها) مستقیم همان‌جا ساخته شود.
                 </p>
 
@@ -786,7 +787,7 @@ export default function App() {
                   </button>
                   <button
                     className="sheet-btn"
-                    onClick={() => { downloadBackupJson(notes); showToast('فایل پشتیبان دانلود شد؛ از پوشه دانلودها به پوشه دلخواهت منتقلش کن.'); }}
+                    onClick={() => { void downloadBackupJson(notes).then((native) => showToast(native ? 'پشتیبان در پوشه Documents/NOTE ذخیره شد.' : 'فایل پشتیبان دانلود شد؛ از پوشه دانلودها به پوشه دلخواهت منتقلش کن.')).catch(() => showToast('ذخیره پشتیبان ممکن نشد.')); }}
                     disabled={backupBusy}
                   >
                     <DownloadIcon size={19} /> دانلود فایل پشتیبان

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NOTE</string>
+    <string name="title_activity_main">NOTE</string>
+    <string name="package_name">com.note.notebook</string>
+    <string name="custom_url_scheme">com.note.notebook</string>
+</resources>

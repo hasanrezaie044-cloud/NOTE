@@ -33,6 +33,19 @@ npm run preview  # پیش‌نمایش بیلد
 
 با هر پوش روی برنچ، اکشن «Build NOTE» (`.github/workflows/build.yml`) به‌صورت خودکار نصب، تایپ‌چک و بیلد را اجرا و خروجی `dist` را به‌عنوان artifact با نام `note-dist` آپلود می‌کند.
 
+### اپ اندروید (APK)
+
+پروژه با Capacitor به اپ اندروید تبدیل شده است (`android/`، شناسه `com.note.notebook`). اکشن «Build Android APK» (`.github/workflows/android.yml`) بیلد وب را داخل پروژه اندروید سینک و با Gradle فایل `NOTE.apk` می‌سازد و به‌عنوان artifact با نام `NOTE-apk` آپلود می‌کند؛ نسخه‌های منتشرشده (Release) هم فایل APK را مستقیم برای دانلود و نصب روی گوشی دارند.
+
+داخل APK: ذخیره پشتیبان و خروجی متن مستقیم در پوشه `Documents/NOTE` گوشی انجام می‌شود و انتخاب پیوست گالری/فایل‌ها با انتخابگر خود اندروید کار می‌کند.
+
+```bash
+npm run build
+npx cap sync android
+# سپس پروژه android را در Android Studio باز کن یا:
+cd android && ./gradlew assembleDebug
+```
+
 ## ساختار
 
 - `src/App.tsx` — صفحه‌ی دفترچه‌ها، دکمه‌ی +، صفحه‌ی ویرایش یادداشت، پیوست و خروجی‌ها

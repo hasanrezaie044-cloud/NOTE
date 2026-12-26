@@ -1,5 +1,5 @@
 import type { Note } from '../types';
-import { safeFileName, triggerDownload } from './utils';
+import { safeFileName, saveTextToDevice } from './utils';
 
 export interface BackupPayload {
   app: 'NOTE';
@@ -18,11 +18,14 @@ export function serializeBackup(notes: Note[]): string {
   return JSON.stringify(payload, null, 2);
 }
 
-/** Download the whole notebook (notes + attachments as data URLs) as one JSON file. */
-export function downloadBackupJson(notes: Note[]) {
-  const blob = new Blob([serializeBackup(notes)], { type: 'application/json;charset=utf-8' });
+/**
+ * Save the whole notebook (notes + attachments as data URLs) as one JSON file.
+ * In the APK this lands in Documents/NOTE; on the web it downloads normally.
+ * Returns true when saved natively.
+ */
+export async function downloadBackupJson(notes: Note[]): Promise<boolean> {
   const stamp = new Date().toISOString().slice(0, 10);
-  triggerDownload(URL.createObjectURL(blob), `NOTE-backup-${stamp}.json`);
+  return saveTextToDevice(`NOTE-backup-${stamp}.json`, serializeBackup(notes));
 }
 
 /** Parse + validate a backup JSON text. Throws on invalid files. */

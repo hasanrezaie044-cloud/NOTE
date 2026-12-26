@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
 import type { Note } from '../types';
 
 export function uid(): string {
@@ -34,8 +36,29 @@ export function safeFileName(title: string, fallback = 'note'): string {
   return (clean || fallback).slice(0, 60);
 }
 
-/** Download a note as a plain-text (.txt) file — always works, offline. */
-export function downloadNoteAsText(note: Note) {
+/**
+ * Save a text file on the device.
+ * - Native (APK): writes into the public Documents/NOTE folder (visible in Samsung My Files).
+ * - Web: triggers a normal browser download.
+ * Returns true when saved natively.
+ */
+export async function saveTextToDevice(filename: string, text: string): Promise<boolean> {
+  if (Capacitor.isNativePlatform()) {
+    await Filesystem.writeFile({
+      path: `NOTE/${filename}`,
+      data: text,
+      directory: Directory.Documents,
+      recursive: true,
+    });
+    return true;
+  }
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  triggerDownload(URL.createObjectURL(blob), filename);
+  return false;
+}
+
+/** Download a note as a plain-text (.txt) file — always works, offline. Returns true if saved natively (APK). */
+export async function downloadNoteAsText(note: Note): Promise<boolean> {
   const lines: string[] = [];
   lines.push(note.title.trim() || 'یادداشت بدون عنوان');
   lines.push('—'.repeat(24));
@@ -47,8 +70,7 @@ export function downloadNoteAsText(note: Note) {
     lines.push('پیوست‌ها:');
     note.attachments.forEach((a) => lines.push(`- ${a.name} (${formatSize(a.size)})`));
   }
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-  triggerDownload(URL.createObjectURL(blob), `${safeFileName(note.title)}.txt`);
+  return saveTextToDevice(`${safeFileName(note.title)}.txt`, lines.join('\n'));
 }
 
 export function triggerDownload(url: string, filename: string) {
