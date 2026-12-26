@@ -34,7 +34,6 @@ import {
   LayoutLargeIcon,
   PaletteIcon,
   PaperclipIcon,
-  PdfIcon,
   PinIcon,
   PlusIcon,
   SaveIcon,
@@ -115,7 +114,6 @@ export default function App() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [printNote, setPrintNote] = useState<Note | null>(null);
   const [dragging, setDragging] = useState(false);
 
   // settings / backup panel
@@ -222,12 +220,6 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notes]);
-
-  useEffect(() => {
-    const onAfterPrint = () => setPrintNote(null);
-    window.addEventListener('afterprint', onAfterPrint);
-    return () => window.removeEventListener('afterprint', onAfterPrint);
-  }, []);
 
   useEffect(() => {
     if (editingId) {
@@ -387,11 +379,6 @@ export default function App() {
   }
 
   /* ---------- export / share ---------- */
-  function exportPdf(note: Note) {
-    setPrintNote(note);
-    window.setTimeout(() => window.print(), 120);
-  }
-
   /** Copies ONLY the body text — the title is never included. */
   async function copyBodyText(note: Note) {
     if (!note.body.trim()) {
@@ -847,31 +834,27 @@ export default function App() {
             </div>
           </div>
 
-          {/* نوار ابزار پایین — سمت راست: پیوست، ذخیره (مشکی)، کپی متن، PDF، خروجی متن، اشتراک، حذف */}
+          {/* نوار ابزار شناور پایین — فقط آیکون: ذخیره (مشکی) ← کپی متن ← خروجی متن ← اشتراک ← حذف */}
           <footer className="editor-toolbar">
-            <button className="tool-btn" onClick={() => galleryInputRef.current?.click()}>
-              <PaperclipIcon size={22} /><span>پیوست</span>
-            </button>
             <button className="tool-btn tool-btn-primary" onClick={saveAndClose} aria-label="ذخیره یادداشت" title="ذخیره یادداشت و بازگشت به دفترچه‌ها">
-              <SaveIcon size={22} /><span>ذخیره</span>
+              <SaveIcon size={21} />
             </button>
             <button className="tool-btn" onClick={() => void copyBodyText(editingNote)} aria-label="کپی متن یادداشت" title="کپی فقط متن یادداشت، بدون عنوان">
-              <CopyIcon size={22} /><span>کپی متن</span>
+              <CopyIcon size={21} />
             </button>
-            <button className="tool-btn" onClick={() => exportPdf(editingNote)}>
-              <PdfIcon size={22} /><span>خروجی PDF</span>
+            <button className="tool-btn" onClick={() => { void downloadNoteAsText(editingNote).then((native) => showToast(native ? 'در پوشه Documents/NOTE ذخیره شد.' : 'فایل متن یادداشت دانلود شد.')).catch(() => showToast('ذخیره فایل ممکن نشد.')); }} aria-label="خروجی متن" title="خروجی متن (.txt)">
+              <FileTextIcon size={21} />
             </button>
-            <button className="tool-btn" onClick={() => { void downloadNoteAsText(editingNote).then((native) => showToast(native ? 'در پوشه Documents/NOTE ذخیره شد.' : 'فایل متن یادداشت دانلود شد.')).catch(() => showToast('ذخیره فایل ممکن نشد.')); }}>
-              <FileTextIcon size={22} /><span>خروجی متن</span>
-            </button>
-            <button className="tool-btn" onClick={() => void shareNote(editingNote)}>
-              <ShareIcon size={22} /><span>اشتراک</span>
+            <button className="tool-btn" onClick={() => void shareNote(editingNote)} aria-label="اشتراک‌گذاری" title="اشتراک‌گذاری متن">
+              <ShareIcon size={21} />
             </button>
             <button
               className={`tool-btn tool-btn-danger ${confirmDelete ? 'tool-btn-confirm' : ''}`}
               onClick={deleteEditingNote}
+              aria-label={confirmDelete ? 'حذف قطعی یادداشت' : 'حذف یادداشت'}
+              title={confirmDelete ? 'برای حذف قطعی، یک بار دیگر بزن' : 'حذف یادداشت'}
             >
-              <TrashIcon size={22} /><span>{confirmDelete ? 'حذف کن؟' : 'حذف'}</span>
+              <TrashIcon size={21} />
             </button>
           </footer>
         </section>
@@ -1039,27 +1022,6 @@ export default function App() {
               </section>
             </div>
           </section>
-        </div>
-      )}
-
-      {/* ======================= PRINT SHEET (PDF) ======================= */}
-      {printNote && (
-        <div className="print-sheet" aria-hidden="true">
-          <div className="print-cover" style={{ background: colorOf(printNote.color).deep }} />
-          <h1>{printNote.title.trim() || 'یادداشت بدون عنوان'}</h1>
-          <p className="print-meta">آخرین ویرایش: {formatDate(printNote.updatedAt, true)}</p>
-          <div className="print-body">{printNote.body}</div>
-          {printNote.attachments.map((att) =>
-            isImage(att) ? (
-              <figure key={att.id} className="print-figure">
-                <img src={att.dataUrl} alt={att.name} />
-                <figcaption>{att.name}</figcaption>
-              </figure>
-            ) : (
-              <p key={att.id} className="print-att">پیوست: {att.name} ({formatSize(att.size)})</p>
-            ),
-          )}
-          <p className="print-foot">ساخته‌شده با NOTE — دفترچه یادداشت</p>
         </div>
       )}
 
