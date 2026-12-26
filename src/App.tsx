@@ -32,7 +32,6 @@ import {
   ImageIcon,
   LayoutGridIcon,
   LayoutLargeIcon,
-  LayoutListIcon,
   PaletteIcon,
   PaperclipIcon,
   PdfIcon,
@@ -52,14 +51,17 @@ const THEME_KEY = 'note-theme-v1';
 const LAYOUT_KEY = 'note-layout-v1';
 const DEFAULT_COLOR_KEY = 'note-default-color-v1';
 
-type LayoutMode = 'large' | 'list' | 'grid';
+type LayoutMode = 'mini' | 'grid' | 'large';
 
 function loadLayout(): LayoutMode {
   try {
     const v = localStorage.getItem(LAYOUT_KEY);
-    return v === 'list' || v === 'grid' ? v : 'large';
+    // 'mini' (small neat tiles, header + title only) is the default now.
+    // The old 'list' mode was replaced by 'mini'.
+    if (v === 'grid' || v === 'large') return v;
+    return 'mini';
   } catch {
-    return 'large';
+    return 'mini';
   }
 }
 
@@ -272,13 +274,13 @@ export default function App() {
 
   /* ---------- CRUD ---------- */
   function cycleLayout() {
-    setLayout((l) => (l === 'large' ? 'list' : l === 'list' ? 'grid' : 'large'));
+    setLayout((l) => (l === 'mini' ? 'grid' : l === 'grid' ? 'large' : 'mini'));
     showToast(
-      layout === 'large'
-        ? 'حالت نمایش: ردیفی'
-        : layout === 'list'
-          ? 'حالت نمایش: شبکه‌ای (دفترچه‌های کوچک کنار هم)'
-          : 'حالت نمایش: بزرگ',
+      layout === 'mini'
+        ? 'حالت نمایش: شبکه‌ای با پیش‌نمایش متن'
+        : layout === 'grid'
+          ? 'حالت نمایش: بزرگ'
+          : 'حالت نمایش: کوچک (فقط سربرگ و عنوان)',
     );
   }
 
@@ -513,8 +515,7 @@ export default function App() {
           <p className="hero-eyebrow">دفترچه‌ی یادداشت رنگی و مینیمال</p>
           <h1>امروز چی توی<br />ذهنته؟</h1>
           <p className="hero-desc">
-            روی علامت <strong>+</strong> بزن، عنوان و متن را بنویس، عکس و فایل ضمیمه کن
-            و هر وقت خواستی خروجی PDF یا متن بگیر.
+            روی <strong>+</strong> بزن و بنویس.
           </p>
 
           <label className="search-box">
@@ -553,14 +554,14 @@ export default function App() {
                 className="icon-btn icon-btn-sm layout-toggle"
                 onClick={cycleLayout}
                 aria-label="تغییر حالت نمایش دفترچه‌ها"
-                title="حالت نمایش دفترچه‌ها (بزرگ / ردیفی / شبکه‌ای)"
+                title="حالت نمایش دفترچه‌ها (کوچک / شبکه‌ای / بزرگ)"
               >
-                {layout === 'large' ? (
-                  <LayoutLargeIcon size={18} />
-                ) : layout === 'list' ? (
-                  <LayoutListIcon size={18} />
-                ) : (
+                {layout === 'mini' ? (
                   <LayoutGridIcon size={18} />
+                ) : layout === 'grid' ? (
+                  <BookIcon size={18} />
+                ) : (
+                  <LayoutLargeIcon size={18} />
                 )}
               </button>
             </div>
@@ -893,7 +894,7 @@ export default function App() {
               {/* پس‌زمینه‌ها */}
               <section className="sheet-section">
                 <h3 className="sheet-section-title"><PaletteIcon size={18} /> پس‌زمینه‌ی اپ</h3>
-                <p className="sheet-desc">یکی از مدل‌های پس‌زمینه را انتخاب کن؛ انتخابت ذخیره می‌شود.</p>
+                <p className="sheet-desc">یک مدل انتخاب کن.</p>
                 <div className="theme-grid">
                   {THEMES.map((t) => (
                     <button
@@ -915,8 +916,26 @@ export default function App() {
               {/* حالت نمایش دفترچه‌ها */}
               <section className="sheet-section">
                 <h3 className="sheet-section-title"><LayoutLargeIcon size={18} /> حالت نمایش دفترچه‌ها</h3>
-                <p className="sheet-desc">اندازه و چیدمان دفترچه‌ها در صفحه اصلی را انتخاب کن.</p>
+                <p className="sheet-desc">یکی را انتخاب کن.</p>
                 <div className="layout-options">
+                  <button
+                    className={`layout-option ${layout === 'mini' ? 'layout-option-active' : ''}`}
+                    onClick={() => setLayout('mini')}
+                    aria-label="نمایش کوچک دفترچه‌ها"
+                  >
+                    <LayoutGridIcon size={26} />
+                    <span>کوچک</span>
+                    <small>فقط سربرگ و عنوان، مرتب کنار هم</small>
+                  </button>
+                  <button
+                    className={`layout-option ${layout === 'grid' ? 'layout-option-active' : ''}`}
+                    onClick={() => setLayout('grid')}
+                    aria-label="نمایش شبکه‌ای دفترچه‌ها"
+                  >
+                    <BookIcon size={26} />
+                    <span>شبکه‌ای</span>
+                    <small>با پیش‌نمایش متن یادداشت</small>
+                  </button>
                   <button
                     className={`layout-option ${layout === 'large' ? 'layout-option-active' : ''}`}
                     onClick={() => setLayout('large')}
@@ -924,25 +943,7 @@ export default function App() {
                   >
                     <LayoutLargeIcon size={26} />
                     <span>بزرگ</span>
-                    <small>یک دفترچه در هر ردیف، با جزئیات کامل</small>
-                  </button>
-                  <button
-                    className={`layout-option ${layout === 'list' ? 'layout-option-active' : ''}`}
-                    onClick={() => setLayout('list')}
-                    aria-label="نمایش ردیفی دفترچه‌ها"
-                  >
-                    <LayoutListIcon size={26} />
-                    <span>ردیفی</span>
-                    <small>ردیف‌های تمام‌عرض و جمع‌وجور</small>
-                  </button>
-                  <button
-                    className={`layout-option ${layout === 'grid' ? 'layout-option-active' : ''}`}
-                    onClick={() => setLayout('grid')}
-                    aria-label="نمایش شبکه‌ای دفترچه‌ها"
-                  >
-                    <LayoutGridIcon size={26} />
-                    <span>شبکه‌ای</span>
-                    <small>دفترچه‌های کوچک کنار هم</small>
+                    <small>یک دفترچه در هر ردیف، کامل</small>
                   </button>
                 </div>
               </section>
@@ -950,9 +951,7 @@ export default function App() {
               {/* رنگ پیش‌فرض دفترچه‌های جدید */}
               <section className="sheet-section">
                 <h3 className="sheet-section-title"><PaletteIcon size={18} /> رنگ دفترچه‌ها</h3>
-                <p className="sheet-desc">
-                  رنگ پیش‌فرض یادداشت‌های جدید؛ رنگ هر یادداشت را بعداً از دکمه پالت بالای صفحه همان یادداشت می‌توانی عوض کنی.
-                </p>
+                <p className="sheet-desc">رنگ پیش‌فرض یادداشت‌های جدید.</p>
                 <div className="color-dots color-dots-lg">
                   {COLORS.map((c) => (
                     <button
@@ -972,10 +971,7 @@ export default function App() {
               <section className="sheet-section">
                 <h3 className="sheet-section-title"><DatabaseIcon size={18} /> پشتیبان‌گیری و بازیابی</h3>
                 <p className="sheet-desc">
-                  هر وقت خواستی یک نسخه کامل از همه یادداشت‌ها و پیوست‌ها ذخیره کن.
-                  در گوشی، فایل پشتیبان در پوشه دانلودها ذخیره می‌شود تا به پوشه دلخواهت منتقلش کنی؛
-                  داخل اپ اندروید (APK) پشتیبان مستقیم در پوشه Documents/NOTE در فایل‌های گوشی ذخیره می‌شود؛
-                  در کروم دسکتاپ می‌توانی یک پوشه انتخاب کنی تا پشتیبان (با عکس‌ها و فایل‌ها) مستقیم همان‌جا ساخته شود.
+                  یک نسخه کامل از همه یادداشت‌ها و پیوست‌ها ذخیره کن؛ در APK داخل پوشه Documents/NOTE گوشی ذخیره می‌شود.
                 </p>
 
                 <div className="folder-status">
