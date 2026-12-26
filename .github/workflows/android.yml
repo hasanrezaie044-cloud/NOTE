@@ -136,7 +136,7 @@ jobs:
           grep -B3 -A25 "What went wrong" ../gradle-build.log 2>/dev/null | head -n 45 | while IFS= read -r line; do
             echo "::error title=Gradle failure::$(printf '%s' "$line" | sed 's/%/%25/g')"
           done
-          grep -E "^e: |error:|FAILED" ../gradle-build.log 2>/dev/null | head -n 20 | while IFS= read -r line; do
+          grep -E "^e: |error:|FAILED|\.kt:[0-9]+:|\.java:[0-9]+:" ../gradle-build.log 2>/dev/null | head -n 30 | while IFS= read -r line; do
             echo "::error title=Gradle error line::$(printf '%s' "$line" | sed 's/%/%25/g')"
           done
           exit $status
