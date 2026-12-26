@@ -542,6 +542,64 @@ input, textarea { font-family: inherit; }
 }
 .body-textarea::placeholder { color: var(--ink-faint); opacity: 0.75; }
 
+/* smart-copy: hidden mirror of the textarea used to position per-block copy buttons */
+.body-text-wrap { position: relative; }
+.body-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: transparent;
+  background: transparent;
+  white-space: pre-wrap;
+  z-index: 1;
+}
+.smart-copy-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.smart-copy-btn {
+  position: absolute;
+  inset-inline-end: 8px;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 3px 10px rgba(29, 27, 22, 0.14);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.smart-copy-btn:hover { background: var(--line); }
+.smart-copy-btn:active { transform: scale(0.92); }
+.selection-copy-btn {
+  position: fixed;
+  bottom: calc(102px + env(safe-area-inset-bottom));
+  inset-inline-start: 16px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 12px 26px -10px rgba(29, 27, 22, 0.45);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.selection-copy-btn:active { transform: scale(0.96); }
+
 /* in the dark theme the editor page stays dark (not pastel) */
 html[data-theme="dark"] .editor-overlay {
   --ink: #f4f2ea;

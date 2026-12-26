@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { COLORS, SEED_NOTES, THEMES, colorOf } from './data';
@@ -22,6 +22,7 @@ import {
   saveDirectoryHandle,
   supportsDirectoryPicker,
 } from './lib/backup';
+import { detectSmartBlocks, splitBodyBlocks, type SmartCopyBlock } from './lib/smartCopy';
 import {
   BackIcon,
   BookIcon,
@@ -136,6 +137,14 @@ export default function App() {
   const titleRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+
+  // smart-copy: one-tap copy buttons next to credential-like blocks in the editor
+  const [selText, setSelText] = useState('');
+  const [smartTops, setSmartTops] = useState<Array<number | null>>([]);
+  const [wrapW, setWrapW] = useState(0);
+  const [fontTick, setFontTick] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
 
   /* ---------- theme ---------- */
   useEffect(() => {
@@ -259,6 +268,66 @@ export default function App() {
   }
 
   const editingNote = notes.find((n) => n.id === editingId) ?? null;
+
+  /* ---------- smart copy: credential-like blocks in the editor body ---------- */
+  const bodyBlocks = useMemo(() => splitBodyBlocks(editingNote?.body ?? ''), [editingNote?.body]);
+  const smartBlocks = useMemo(() => detectSmartBlocks(editingNote?.body ?? ''), [editingNote?.body]);
+  const hasSmart = smartBlocks.length > 0;
+
+  /* measure each smart block's offset inside the hidden mirror of the textarea */
+  useLayoutEffect(() => {
+    const mirror = mirrorRef.current;
+    if (!mirror || !hasSmart) {
+      setSmartTops([]);
+      return;
+    }
+    setSmartTops(
+      smartBlocks.map((b) => {
+        const el = mirror.querySelector<HTMLElement>(`[data-block="${b.blockIndex}"]`);
+        return el ? el.offsetTop + 2 : null;
+      }),
+    );
+  }, [editingNote?.body, editingId, hasSmart, smartBlocks.length, wrapW, fontTick]);
+
+  /* re-measure when the editor column wraps at a new width */
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      setWrapW((prev) => (prev === w ? prev : w));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [editingId, hasSmart]);
+
+  /* webfonts can shift line breaks after first paint — measure once more when ready */
+  useEffect(() => {
+    let alive = true;
+    document.fonts?.ready
+      .then(() => {
+        if (alive) setFontTick((t) => t + 1);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [editingId]);
+
+  /* track textarea selections (incl. touch selection handles) for the floating copy pill */
+  useEffect(() => {
+    setSelText('');
+  }, [editingId]);
+
+  useEffect(() => {
+    if (!editingId) return;
+    const onSelectionChange = () => {
+      const ta = bodyRef.current;
+      if (ta && document.activeElement === ta) syncSelection(ta);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, [editingId]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -392,32 +461,62 @@ export default function App() {
   }
 
   /* ---------- export / share ---------- */
-  /** Copies ONLY the body text — the title is never included. */
-  async function copyBodyText(note: Note) {
-    if (!note.body.trim()) {
-      showToast('متنی برای کپی‌کردن نیست؛ اول متن یادداشت را بنویس.');
-      return;
-    }
+  /** Clipboard write with the legacy execCommand fallback (plain WebViews). */
+  async function copyTextToClipboard(text: string): Promise<boolean> {
     try {
-      await navigator.clipboard.writeText(note.body);
-      showToast('فقط متن یادداشت کپی شد.');
-      return;
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
       /* fall through to the legacy fallback below */
     }
     try {
       const ta = document.createElement('textarea');
-      ta.value = note.body;
+      ta.value = text;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
       ta.remove();
-      showToast('فقط متن یادداشت کپی شد.');
+      return true;
     } catch {
-      showToast('کپی‌کردن ممکن نشد.');
+      return false;
     }
+  }
+
+  /** Copies ONLY the body text — the title is never included. */
+  async function copyBodyText(note: Note) {
+    if (!note.body.trim()) {
+      showToast('متنی برای کپی‌کردن نیست؛ اول متن یادداشت را بنویس.');
+      return;
+    }
+    showToast((await copyTextToClipboard(note.body)) ? 'فقط متن یادداشت کپی شد.' : 'کپی‌کردن ممکن نشد.');
+  }
+
+  /** One-tap copy for a detected credential block — copies only its value. */
+  async function copySmartBlock(block: SmartCopyBlock) {
+    if (!(await copyTextToClipboard(block.copyText))) {
+      showToast('کپی‌کردن ممکن نشد.');
+      return;
+    }
+    if (block.label) {
+      const label = block.label.length > 24 ? block.label.slice(0, 24) + '…' : block.label;
+      showToast(`مقدار «${label}» کپی شد.`);
+    } else {
+      showToast('این بخش کپی شد.');
+    }
+  }
+
+  function syncSelection(ta: HTMLTextAreaElement) {
+    const s = ta.selectionStart;
+    const e = ta.selectionEnd;
+    setSelText(s != null && e != null && e > s ? ta.value.slice(s, e) : '');
+  }
+
+  async function copySelection() {
+    if (!selText) return;
+    showToast((await copyTextToClipboard(selText)) ? 'متن انتخاب‌شده کپی شد.' : 'کپی‌کردن ممکن نشد.');
+    setSelText('');
   }
 
   async function shareNote(note: Note) {
@@ -769,6 +868,7 @@ export default function App() {
               maxLength={140}
             />
 
+            <div className="body-text-wrap" ref={wrapRef}>
             <textarea
               ref={bodyRef}
               className="body-textarea"
@@ -776,7 +876,65 @@ export default function App() {
               onChange={(e) => updateNote(editingNote.id, { body: e.target.value })}
               placeholder={'اینجا بنویس…\n\nهر چه در ذهنت است، خط‌به‌خط.'}
               aria-label="متن یادداشت"
+              style={hasSmart ? { paddingLeft: 52 } : undefined}
+              onSelect={(e) => syncSelection(e.currentTarget)}
+              onKeyUp={(e) => syncSelection(e.currentTarget)}
+              onMouseUp={(e) => syncSelection(e.currentTarget)}
+              onTouchEnd={(e) => syncSelection(e.currentTarget)}
+              onBlur={() => setSelText('')}
             />
+
+            {hasSmart && (
+              <div
+                ref={mirrorRef}
+                className="body-textarea body-mirror"
+                aria-hidden="true"
+                style={{ paddingLeft: 52 }}
+              >
+                {bodyBlocks[0] ? '\n'.repeat(bodyBlocks[0].startLine) : ''}
+                {bodyBlocks.map((b, i) => (
+                  <Fragment key={i}>
+                    {i > 0 ? '\n'.repeat(b.startLine - (bodyBlocks[i - 1]?.endLine ?? b.startLine)) : ''}
+                    <span data-block={i}>{b.text}</span>
+                  </Fragment>
+                ))}
+              </div>
+            )}
+
+            {hasSmart && (
+              <div className="smart-copy-layer">
+                {smartBlocks.map((b, i) => {
+                  const top = smartTops[i] ?? null;
+                  if (top == null) return null;
+                  return (
+                    <button
+                      key={b.blockIndex}
+                      type="button"
+                      className="smart-copy-btn"
+                      style={{ top }}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => void copySmartBlock(b)}
+                      aria-label={b.label ? `کپی مقدار ${b.label}` : 'کپی این بخش'}
+                      title={b.label ? `کپی مقدار ${b.label}` : 'کپی این بخش'}
+                    >
+                      <CopyIcon size={17} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            </div>
+
+            {selText && (
+              <button
+                type="button"
+                className="selection-copy-btn"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => void copySelection()}
+              >
+                <CopyIcon size={16} /> کپی انتخاب
+              </button>
+            )}
 
             {/* پیوست‌ها: گالری یا فایل‌های گوشی */}
             <div className="attachments-block">
