@@ -62,6 +62,13 @@ jobs:
             tail -n 250 ../gradle-build.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Android platforms::$(ls "$ANDROID_HOME/platforms" 2>/dev/null | tr '\n' ' ')"
+          grep -B3 -A25 "What went wrong" ../gradle-build.log 2>/dev/null | head -n 45 | while IFS= read -r line; do
+            echo "::error title=Gradle failure::$(printf '%s' "$line" | sed 's/%/%25/g')"
+          done
+          grep -E "^e: |error:|FAILED" ../gradle-build.log 2>/dev/null | head -n 20 | while IFS= read -r line; do
+            echo "::error title=Gradle error line::$(printf '%s' "$line" | sed 's/%/%25/g')"
+          done
           exit $status
 
       - name: Upload gradle log
