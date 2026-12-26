@@ -23,6 +23,7 @@ import {
   supportsDirectoryPicker,
 } from './lib/backup';
 import { detectSmartItems, type SmartCopyItem } from './lib/smartCopy';
+import { saveNotePdf, sharePdfFile, sharePlainText, shareTextFile } from './lib/share';
 import {
   BackIcon,
   BookIcon,
@@ -39,6 +40,7 @@ import {
   LayoutLargeIcon,
   PaletteIcon,
   PaperclipIcon,
+  PdfIcon,
   PinIcon,
   PlusIcon,
   SaveIcon,
@@ -140,6 +142,9 @@ export default function App() {
 
   // smart-copy: detected credential items get quick-copy chips above the editor body
   const [selText, setSelText] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [shareBusy, setShareBusy] = useState<'pdf' | 'txt' | 'text' | null>(null);
 
   /* ---------- theme ---------- */
   useEffect(() => {
@@ -193,6 +198,10 @@ export default function App() {
         setColorPopOpen(false);
         return;
       }
+      if (shareOpen) {
+        setShareOpen(false);
+        return;
+      }
       if (panelOpen) {
         setPanelOpen(false);
         return;
@@ -219,7 +228,7 @@ export default function App() {
       void handle?.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panelOpen, editingId, query, colorPopOpen]);
+  }, [panelOpen, editingId, query, colorPopOpen, shareOpen]);
 
   /* ---------- persistence ---------- */
   useEffect(() => {
@@ -482,20 +491,55 @@ export default function App() {
     setSelText('');
   }
 
-  async function shareNote(note: Note) {
-    if (!note.body.trim()) {
+  /** Middle toolbar button: real PDF file (Documents/NOTE in APK, download on web). */
+  async function exportNotePdf() {
+    if (pdfBusy || !editingNote) return;
+    if (!editingNote.body.trim() && !editingNote.title.trim()) {
+      showToast('متنی برای خروجی PDF نیست؛ اول متن یادداشت را بنویس.');
+      return;
+    }
+    setPdfBusy(true);
+    try {
+      const native = await saveNotePdf(editingNote);
+      showToast(native ? 'فایل PDF در پوشه Documents/NOTE ذخیره شد.' : 'فایل PDF دانلود شد.');
+    } catch {
+      showToast('ساخت PDF ممکن نشد.');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
+  /** Share-sheet formats — each really shares (native sheet / Web Share), with sane fallbacks. */
+  async function handleShareFormat(format: 'pdf' | 'txt' | 'text') {
+    if (!editingNote || shareBusy) return;
+    if (format === 'text' && !editingNote.body.trim()) {
       showToast('متنی برای اشتراک‌گذاری نیست؛ اول متن یادداشت را بنویس.');
       return;
     }
-    if (navigator.share) {
-      try {
-        await navigator.share({ text: note.body });
-        return;
-      } catch {
-        return; // user dismissed
+    setShareBusy(format);
+    try {
+      if (format === 'pdf') {
+        const ok = await sharePdfFile(editingNote).catch(() => false);
+        if (!ok) {
+          await saveNotePdf(editingNote);
+          showToast('اشتراک‌گذاری مستقیم نشد؛ PDF ذخیره شد.');
+        }
+      } else if (format === 'txt') {
+        const ok = await shareTextFile(editingNote).catch(() => false);
+        if (!ok) {
+          await downloadNoteAsText(editingNote);
+          showToast('اشتراک‌گذاری مستقیم نشد؛ فایل متن ذخیره شد.');
+        }
+      } else {
+        const ok = await sharePlainText(editingNote).catch(() => false);
+        if (!ok) await copyBodyText(editingNote);
       }
+      setShareOpen(false);
+    } catch {
+      showToast('اشتراک‌گذاری ممکن نشد.');
+    } finally {
+      setShareBusy(null);
     }
-    await copyBodyText(note);
   }
 
   /* ---------- backup & restore ---------- */
@@ -974,10 +1018,10 @@ export default function App() {
             <button className="tool-btn" onClick={() => void copyBodyText(editingNote)} aria-label="کپی متن یادداشت" title="کپی فقط متن یادداشت، بدون عنوان">
               <CopyIcon size={21} />
             </button>
-            <button className="tool-btn" onClick={() => { void downloadNoteAsText(editingNote).then((native) => showToast(native ? 'در پوشه Documents/NOTE ذخیره شد.' : 'فایل متن یادداشت دانلود شد.')).catch(() => showToast('ذخیره فایل ممکن نشد.')); }} aria-label="خروجی متن" title="خروجی متن (.txt)">
-              <FileTextIcon size={21} />
+            <button className="tool-btn" onClick={() => void exportNotePdf()} disabled={pdfBusy} aria-label="خروجی PDF" title="خروجی فایل PDF">
+              <PdfIcon size={21} />
             </button>
-            <button className="tool-btn" onClick={() => void shareNote(editingNote)} aria-label="اشتراک‌گذاری" title="اشتراک‌گذاری متن">
+            <button className="tool-btn" onClick={() => setShareOpen(true)} aria-label="اشتراک‌گذاری" title="اشتراک‌گذاری با چند فرمت">
               <ShareIcon size={21} />
             </button>
             <button
@@ -990,6 +1034,39 @@ export default function App() {
             </button>
           </footer>
         </section>
+      )}
+
+      {/* ======================= SHARE SHEET ======================= */}
+      {shareOpen && editingNote && (
+        <div className="sheet-overlay" onClick={() => setShareOpen(false)}>
+          <section
+            className="settings-sheet"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="اشتراک‌گذاری یادداشت"
+          >
+            <header className="sheet-head">
+              <span className="sheet-title"><ShareIcon size={22} /> اشتراک‌گذاری</span>
+              <button className="icon-btn icon-btn-sm" onClick={() => setShareOpen(false)} aria-label="بستن">
+                <XIcon size={17} />
+              </button>
+            </header>
+            <div className="sheet-scroll">
+              <p className="sheet-desc">فرمت اشتراک‌گذاری را انتخاب کن:</p>
+              <div className="sheet-actions">
+                <button className="sheet-btn sheet-btn-primary" disabled={!!shareBusy} onClick={() => void handleShareFormat('pdf')}>
+                  <PdfIcon size={22} /> {shareBusy === 'pdf' ? 'در حال آماده‌سازی PDF…' : 'فایل PDF'}
+                </button>
+                <button className="sheet-btn" disabled={!!shareBusy} onClick={() => void handleShareFormat('txt')}>
+                  <FileTextIcon size={22} /> {shareBusy === 'txt' ? 'در حال آماده‌سازی…' : 'فایل متنی (TXT)'}
+                </button>
+                <button className="sheet-btn" disabled={!!shareBusy} onClick={() => void handleShareFormat('text')}>
+                  <ShareIcon size={22} /> {shareBusy === 'text' ? 'در حال آماده‌سازی…' : 'متن ساده'}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* ======================= SETTINGS / BACKUP SHEET ======================= */}

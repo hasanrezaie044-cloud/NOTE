@@ -53,7 +53,9 @@ export const PdfIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M6 3h8l4 4v14H6Z" />
     <path d="M14 3v4h4" />
-    <path d="M9.5 13.2c.6-1.5 2.8-2.4 4-1.6.9.6.7 2-.4 2.7-1 .7-2.9.6-3.6-1.1-.3-.8.1-1.8 1-2.4" />
+    <text x="12" y="19" textAnchor="middle" fontSize="7" fontWeight="800" fill="currentColor" stroke="none" fontFamily="Arial, sans-serif">
+      PDF
+    </text>
   </svg>
 );
 

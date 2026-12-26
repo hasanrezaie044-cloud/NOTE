@@ -58,7 +58,7 @@ export async function saveTextToDevice(filename: string, text: string): Promise<
 }
 
 /** Download a note as a plain-text (.txt) file — always works, offline. Returns true if saved natively (APK). */
-export async function downloadNoteAsText(note: Note): Promise<boolean> {
+export function noteTextContent(note: Note): string {
   const lines: string[] = [];
   lines.push(note.title.trim() || 'یادداشت بدون عنوان');
   lines.push('—'.repeat(24));
@@ -70,7 +70,12 @@ export async function downloadNoteAsText(note: Note): Promise<boolean> {
     lines.push('پیوست‌ها:');
     note.attachments.forEach((a) => lines.push(`- ${a.name} (${formatSize(a.size)})`));
   }
-  return saveTextToDevice(`${safeFileName(note.title)}.txt`, lines.join('\n'));
+  return lines.join('\n');
+}
+
+/** Download a note as a plain-text (.txt) file — always works, offline. Returns true if saved natively (APK). */
+export async function downloadNoteAsText(note: Note): Promise<boolean> {
+  return saveTextToDevice(`${safeFileName(note.title)}.txt`, noteTextContent(note));
 }
 
 export function triggerDownload(url: string, filename: string) {
